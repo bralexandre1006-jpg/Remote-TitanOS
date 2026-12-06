@@ -309,7 +309,7 @@ private fun KeyboardBar(onSend: (String) -> Unit, onClose: () -> Unit) {
                 textStyle = TextStyle(color = Ink, fontSize = 17.sp),
                 cursorBrush = SolidColor(RedB),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { send() }),
+                keyboardActions = KeyboardActions(onSend = { send(); kb?.hide(); onClose() }),
                 modifier = Modifier.fillMaxWidth().focusRequester(fr)
             )
         }

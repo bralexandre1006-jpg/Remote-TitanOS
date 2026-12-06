@@ -1,0 +1,81 @@
+package be.titanremote.app
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Coordinateur : garde une connexion MQTT authentifiée ouverte et expose
+ * des actions simples. DIAL et Wake-on-LAN n'ont pas besoin de MQTT.
+ */
+class Tv(private val store: Store) {
+
+    @Volatile private var client: TitanClient? = null
+
+    private suspend fun mqtt(): TitanClient = withContext(Dispatchers.IO) {
+        client?.takeIf { it.connected } ?: run {
+            client?.close()
+            TitanClient(store.ip).also {
+                it.connectAuth(store.user!!, store.pass!!)
+                client = it
+            }
+        }
+    }
+
+    suspend fun ensureConnected(): Boolean = withContext(Dispatchers.IO) {
+        if (!store.paired || store.ip.isBlank()) return@withContext false
+        runCatching { mqtt(); true }.getOrDefault(false)
+    }
+
+    /** Appaire : affiche un code sur la TV, puis valide avec le PIN. Retourne le PIN flow en 2 temps. */
+    suspend fun pair(pin: String?, pending: TitanClient?): Any = withContext(Dispatchers.IO) {
+        if (pending == null) {
+            val c = TitanClient(store.ip)
+            c.connectAnon()
+            c.pairStart()
+            c  // renvoyer le client en attente de PIN
+        } else {
+            val (u, p) = pending.pairFinish(pin!!)
+            store.user = u; store.pass = p
+            pending.close()
+            true
+        }
+    }
+
+    suspend fun key(code: Int) = withContext(Dispatchers.IO) { runCatching { mqtt().key(code) } }
+
+    suspend fun powerOff() = key(TitanClient.KEY_STANDBY)
+    suspend fun powerOn() = withContext(Dispatchers.IO) { runCatching { Wol.send(store.mac) } }
+    suspend fun volUp() = key(TitanClient.KEY_VOLUP)
+    suspend fun volDown() = key(TitanClient.KEY_VOLDOWN)
+    suspend fun mute() = key(TitanClient.KEY_MUTE)
+
+    suspend fun launch(app: TvApp): Boolean = withContext(Dispatchers.IO) {
+        when (app.method) {
+            Method.DIAL -> Dial.launch(store.ip, app.target)
+            Method.SOURCE -> { runCatching { mqtt().key(TitanClient.KEY_SOURCE) }.isSuccess }
+            Method.DEEPLINK -> runCatching {
+                val r = mqtt().launchDeeplink(app.code, app.target)
+                !r.has("error")
+            }.getOrDefault(false)
+        }
+    }
+
+    fun close() { client?.close(); client = null }
+}
+
+enum class Method { DIAL, DEEPLINK, SOURCE }
+
+data class TvApp(
+    val label: String,
+    val code: String,
+    val target: String,
+    val method: Method,
+    val accent: Long,   // couleur de la tuile (ARGB)
+)
+
+val DEFAULT_APPS = listOf(
+    TvApp("YouTube", "youtube", "YouTube", Method.DIAL, 0xFFFF0033),
+    TvApp("Netflix", "netflix", "Netflix", Method.DIAL, 0xFFE50914),
+    TvApp("SmartOne", "smartone_iptv", "http://titanos.smartoneapp.com", Method.DEEPLINK, 0xFF2D9CFF),
+    TvApp("USB", "usb", "", Method.SOURCE, 0xFF8E8E93),
+)

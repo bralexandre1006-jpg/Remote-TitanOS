@@ -3,6 +3,7 @@ package be.titanremote.app
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.MediaType.Companion.toMediaType
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -20,6 +21,29 @@ object Dial {
         "Netflix" to "https://www.netflix.com",
         "AmazonInstantVideo" to null,
     )
+
+    fun youtube(host: String, videoId: String): Boolean = try {
+        val b = Request.Builder().url("http://$host:56789/apps/YouTube")
+            .header("Origin", "https://www.youtube.com")
+            .post("v=$videoId".toRequestBody("text/plain; charset=utf-8".toMediaType()))
+        http.newCall(b.build()).execute().use { it.isSuccessful || it.code == 201 }
+    } catch (e: Exception) { false }
+
+    fun oembedTitle(videoId: String): String? = try {
+        http.newCall(Request.Builder().url("https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=$videoId").build())
+            .execute().use { if (it.isSuccessful) org.json.JSONObject(it.body!!.string()).optString("title") else null }
+    } catch (e: Exception) { null }
+
+    fun thumb(videoId: String): ByteArray? = try {
+        http.newCall(Request.Builder().url("https://i.ytimg.com/vi/$videoId/mqdefault.jpg").build())
+            .execute().use { if (it.isSuccessful) it.body!!.bytes() else null }
+    } catch (e: Exception) { null }
+
+    fun videoId(link: String): String? {
+        val t = link.trim()
+        Regex("(?:v=|youtu\\.be/|shorts/|embed/|live/)([A-Za-z0-9_-]{11})").find(t)?.let { return it.groupValues[1] }
+        return if (Regex("^[A-Za-z0-9_-]{11}$").matches(t)) t else null
+    }
 
     fun launch(host: String, name: String): Boolean {
         return try {

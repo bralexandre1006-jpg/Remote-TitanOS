@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -185,6 +186,11 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
     }
     val apps = DEFAULT_APPS.associateBy { it.code }
         var typing by remember { mutableStateOf(false) }
+    var showAmb by remember { mutableStateOf(false) }
+    var showTimer by remember { mutableStateOf(false) }
+    var sleepAt by remember { mutableLongStateOf(store.sleepAt) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); sleepAt = store.sleepAt; delay(1000) } }
     var wifiOk by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { while (true) { wifiOk = onHomeWifi(ctx, store.ip); delay(2000) } }
 
@@ -243,13 +249,26 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
                 Spacer(Modifier.height(26.dp))
 
                 Row(Modifier.fillMaxWidth().appear(started, 4), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
+                    verticalAlignment = Alignment.Bottom) {
                     Rocker(onUp = { act { tv.volUp() } }, onDown = { act { tv.volDown() } }) {
                         Icon(Icons.Default.VolumeDown, null, tint = Ink, modifier = Modifier.size(28.dp))
                     }
-                    Pressable({ sendKey(TitanClient.KEY_HOME) }, Modifier.size(86.dp).neu(CircleShape), CircleShape,
-                        onLongClick = onReset) {
-                        Icon(Icons.Default.Home, null, tint = Ink, modifier = Modifier.size(38.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                            Pressable({
+                                act { if (!tv.ambiance()) Toast.makeText(ctx, "Vidéo indisponible", Toast.LENGTH_SHORT).show() }
+                            }, Modifier.size(52.dp).neu(CircleShape, 10.dp), CircleShape, onLongClick = { showAmb = true }) {
+                                Image(painterResource(R.drawable.logo_moon), null, Modifier.size(26.dp))
+                            }
+                            Pressable({ showTimer = true }, Modifier.size(52.dp).neu(CircleShape, 10.dp), CircleShape) {
+                                TimerIcon(sleepAt, store.sleepTotal, now)
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Pressable({ sendKey(TitanClient.KEY_HOME) }, Modifier.size(86.dp).neu(CircleShape), CircleShape,
+                            onLongClick = onReset) {
+                            Icon(Icons.Default.Home, null, tint = Ink, modifier = Modifier.size(38.dp))
+                        }
                     }
                     Rocker(onUp = { sendKey(TitanClient.KEY_BACK) }, onDown = { typing = true },
                         top = Icons.AutoMirrored.Rounded.ArrowBack, bottom = Icons.Default.Keyboard) {
@@ -264,6 +283,12 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
             KeyboardBar(
                 onSend = { str -> act { str.forEach { tv.type(it) } } },
                 onClose = { typing = false })
+        }
+        Sheet(showAmb, { showAmb = false }) { AmbianceSheet(store) { showAmb = false; act { tv.ambiance() } } }
+        Sheet(showTimer, { showTimer = false }) {
+            TimerSheet(sleepAt > now, onPick = { at -> Sleep.set(ctx, at); sleepAt = at; showTimer = false
+                Toast.makeText(ctx, "La TV s'éteindra à " + java.text.SimpleDateFormat("HH:mm").format(java.util.Date(at)), Toast.LENGTH_SHORT).show() },
+                onCancel = { Sleep.cancel(ctx); sleepAt = 0; showTimer = false })
         }
     }
 }
@@ -565,5 +590,122 @@ private fun BoxScope.Arrow(icon: ImageVector, align: Alignment, active: Boolean)
     val col by animateColorAsState(if (active) Color.White else Ink.copy(alpha = .92f), label = "c")
     Box(Modifier.align(align).padding(18.dp).size(48.dp), Alignment.Center) {
         Icon(icon, null, tint = col, modifier = Modifier.size(48.dp).graphicsLayer { scaleX = s; scaleY = s })
+    }
+}
+
+@Composable
+private fun TimerIcon(sleepAt: Long, total: Long, now: Long) {
+    val active = sleepAt > now
+    val target = if (active) ((sleepAt - now).toFloat() / total).coerceIn(0f, 1f) else 1f
+    val prog by animateFloatAsState(target, tween(900), label = "tp")
+    Canvas(Modifier.size(28.dp)) {
+        val sw = 2.4.dp.toPx()
+        val r = size.minDimension / 2 - sw
+        val c = Offset(size.width / 2, size.height / 2 + 1.5.dp.toPx())
+        drawLine(RedB, Offset(c.x - 3.dp.toPx(), sw / 2), Offset(c.x + 3.dp.toPx(), sw / 2), sw, StrokeCap.Round)
+        val rr = r - 1.dp.toPx()
+        drawCircle(Color(0xFF3A3B40), rr, c, style = Stroke(sw))
+        drawArc(RedB, -90f, 360f * prog, false, Offset(c.x - rr, c.y - rr), androidx.compose.ui.geometry.Size(rr * 2, rr * 2), style = Stroke(sw, cap = StrokeCap.Round))
+        drawLine(Ink, c, Offset(c.x, c.y - rr * .55f), sw, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun BoxScope.Sheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    AnimatedVisibility(visible, Modifier.matchParentSize(), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)).pointerInput(Unit) { detectTapGestures { onDismiss() } })
+    }
+    AnimatedVisibility(visible, Modifier.align(Alignment.BottomCenter),
+        enter = slideInVertically(spring(.8f, 380f)) { it }, exit = slideOutVertically(tween(200)) { it }) {
+        Column(
+            Modifier.fillMaxWidth()
+                .shadow(30.dp, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF25262A), NeuB)), RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
+                .pointerInput(Unit) { detectTapGestures { } }
+                .navigationBarsPadding().padding(horizontal = 22.dp).padding(top = 14.dp, bottom = 26.dp)
+        ) {
+            Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 5.dp).background(Color(0xFF3A3B40), CircleShape))
+            Spacer(Modifier.height(18.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SheetBtn(text: String, modifier: Modifier, accent: Boolean = false, color: Color = Ink, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    val m = if (accent) modifier.height(54.dp).shadow(12.dp, shape, spotColor = RedB).background(Brush.linearGradient(listOf(RedA, Color(0xFFB00C13))), shape)
+            else modifier.height(54.dp).neu(shape, 8.dp)
+    Pressable(onClick, m, shape, pressedScale = .94f) {
+        Text(text, color = if (accent) Color.White else color, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun TimerSheet(active: Boolean, onPick: (Long) -> Unit, onCancel: () -> Unit) {
+    val ctx = LocalContext.current
+    Text("Éteindre la TV dans…", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+    Spacer(Modifier.height(18.dp))
+    val opts = listOf(15 to "15 min", 30 to "30 min", 45 to "45 min", 60 to "1 h", 90 to "1 h 30", 120 to "2 h")
+    opts.chunked(3).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            row.forEach { (m, l) -> SheetBtn(l, Modifier.weight(1f)) { onPick(System.currentTimeMillis() + m * 60_000L) } }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        SheetBtn("Heure précise…", Modifier.weight(1f)) {
+            val c = java.util.Calendar.getInstance()
+            android.app.TimePickerDialog(ctx, { _, h, mi ->
+                val t = java.util.Calendar.getInstance().apply {
+                    set(java.util.Calendar.HOUR_OF_DAY, h); set(java.util.Calendar.MINUTE, mi); set(java.util.Calendar.SECOND, 0)
+                    if (timeInMillis <= System.currentTimeMillis()) add(java.util.Calendar.DAY_OF_YEAR, 1)
+                }
+                onPick(t.timeInMillis)
+            }, c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE), true).show()
+        }
+        if (active) SheetBtn("Annuler", Modifier.weight(1f), color = Color(0xFFFF5A5A)) { onCancel() }
+    }
+}
+
+@Composable
+private fun AmbianceSheet(store: Store, onLaunch: () -> Unit) {
+    val ctx = LocalContext.current
+    var id by remember { mutableStateOf(store.ambiance) }
+    var title by remember { mutableStateOf<String?>(null) }
+    var img by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(id) {
+        title = null; img = null
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            title = Dial.oembedTitle(id)
+            img = Dial.thumb(id)?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+        }
+    }
+    Text("Vidéo Ambiance", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+    Spacer(Modifier.height(4.dp))
+    Text("N'importe quel lien YouTube", color = Color(0xFF8A8B90), fontSize = 13.sp)
+    Spacer(Modifier.height(16.dp))
+    Row(Modifier.fillMaxWidth().background(Color(0xFF141517), RoundedCornerShape(20.dp)).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(96.dp, 54.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF26272B)), Alignment.Center) {
+            img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title ?: "…", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text("youtu.be/$id", color = Color(0xFF8A8B90), fontSize = 12.sp)
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        SheetBtn("Coller un lien", Modifier.weight(1f)) {
+            val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+            val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+            val v = Dial.videoId(txt)
+            if (v == null) Toast.makeText(ctx, "Copie d'abord un lien YouTube", Toast.LENGTH_SHORT).show()
+            else { id = v; store.ambiance = v }
+        }
+        SheetBtn("Lancer", Modifier.weight(1f), accent = true) { onLaunch() }
     }
 }

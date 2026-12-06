@@ -73,6 +73,8 @@ class Tv(private val store: Store) {
     suspend fun type(ch: Char) = withMqtt { it.typeChar(ch) }
     suspend fun backspace() = withMqtt { it.backspace() }
 
+    suspend fun ambiance() = withContext(Dispatchers.IO) { Dial.youtube(store.ip, store.ambiance) }
+
     val isOn: Boolean get() = client?.connected == true
 
     suspend fun launch(app: TvApp): Boolean = withContext(Dispatchers.IO) {

@@ -30,5 +30,17 @@ class Store(ctx: Context) {
         get() = p.getBoolean("pad", false)
         set(v) { p.edit().putBoolean("pad", v).apply() }
 
+    var ambiance: String
+        get() = p.getString("amb", "AWKzr6n0ea0") ?: "AWKzr6n0ea0"
+        set(v) { p.edit().putString("amb", v).apply() }
+
+    var sleepAt: Long
+        get() = p.getLong("sleepAt", 0L)
+        set(v) { p.edit().putLong("sleepAt", v).apply() }
+
+    var sleepTotal: Long
+        get() = p.getLong("sleepTotal", 1L)
+        set(v) { p.edit().putLong("sleepTotal", v).apply() }
+
     fun clearPairing() { p.edit().remove("user").remove("pass").apply() }
 }

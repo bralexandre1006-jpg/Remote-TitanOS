@@ -10,22 +10,28 @@ import kotlinx.coroutines.withContext
 class Tv(private val store: Store) {
 
     @Volatile private var client: TitanClient? = null
+    @Volatile private var lastUsed = 0L
+    private val now get() = System.currentTimeMillis()
 
     private fun freshClient(): TitanClient {
         client?.close()
         return TitanClient(store.ip).also {
             it.connectAuth(store.user!!, store.pass!!)
             client = it
+            lastUsed = now
         }
     }
 
-    private fun mqtt(): TitanClient =
-        client?.takeIf { it.connected } ?: freshClient()
+    /** Réutilise la connexion si elle est vivante ET récente (<7 s), sinon rouvre. */
+    private fun mqtt(): TitanClient {
+        val c = client
+        return if (c != null && c.connected && now - lastUsed < 7000) c else freshClient()
+    }
 
-    /** Exécute une action MQTT ; si la connexion est morte, la rouvre et réessaie une fois. */
+    /** Exécute une action MQTT ; si ça échoue (socket mort), rouvre et réessaie une fois. */
     private suspend fun <T> withMqtt(block: (TitanClient) -> T): T = withContext(Dispatchers.IO) {
-        try { block(mqtt()) }
-        catch (e: Exception) { client = null; block(freshClient()) }
+        try { val r = block(mqtt()); lastUsed = now; r }
+        catch (e: Exception) { client = null; val r = block(freshClient()); lastUsed = now; r }
     }
 
     /** Tente la connexion MQTT authentifiée. Retourne null si OK, sinon le message d'erreur. */
@@ -56,7 +62,7 @@ class Tv(private val store: Store) {
     }
 
     suspend fun powerOff() = key(TitanClient.KEY_STANDBY)
-    suspend fun powerOn() = withContext(Dispatchers.IO) { Wol.send(store.mac) }
+    suspend fun powerOn() = withContext(Dispatchers.IO) { Wol.send(store.mac, store.ip) }
     suspend fun volUp() = key(TitanClient.KEY_VOLUP)
     suspend fun volDown() = key(TitanClient.KEY_VOLDOWN)
     suspend fun mute() = key(TitanClient.KEY_MUTE)

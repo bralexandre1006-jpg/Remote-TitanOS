@@ -93,7 +93,8 @@ class TitanClient(private val host: String) {
     }
 
     private fun publish(topic: String, payload: String) {
-        client?.publish(topic, MqttMessage(payload.toByteArray()).apply { qos = 0 })
+        // QoS 1 : attend l'accusé de réception -> détecte une connexion morte.
+        client?.publish(topic, MqttMessage(payload.toByteArray()).apply { qos = 1 })
     }
 
     // ------------------------------------------------------------ pairing

@@ -11,20 +11,27 @@ class Tv(private val store: Store) {
 
     @Volatile private var client: TitanClient? = null
 
-    private suspend fun mqtt(): TitanClient = withContext(Dispatchers.IO) {
-        client?.takeIf { it.connected } ?: run {
-            client?.close()
-            TitanClient(store.ip).also {
-                it.connectAuth(store.user!!, store.pass!!)
-                client = it
-            }
+    private fun freshClient(): TitanClient {
+        client?.close()
+        return TitanClient(store.ip).also {
+            it.connectAuth(store.user!!, store.pass!!)
+            client = it
         }
+    }
+
+    private fun mqtt(): TitanClient =
+        client?.takeIf { it.connected } ?: freshClient()
+
+    /** Exécute une action MQTT ; si la connexion est morte, la rouvre et réessaie une fois. */
+    private suspend fun <T> withMqtt(block: (TitanClient) -> T): T = withContext(Dispatchers.IO) {
+        try { block(mqtt()) }
+        catch (e: Exception) { client = null; block(freshClient()) }
     }
 
     /** Tente la connexion MQTT authentifiée. Retourne null si OK, sinon le message d'erreur. */
     suspend fun connect(): String? = withContext(Dispatchers.IO) {
         if (!store.paired || store.ip.isBlank()) return@withContext "non appairé"
-        try { mqtt(); null } catch (e: Exception) { "${e.javaClass.simpleName}: ${e.message}" }
+        try { freshClient(); null } catch (e: Exception) { "${e.javaClass.simpleName}: ${e.message}" }
     }
 
     /** Appaire : affiche un code sur la TV, puis valide avec le PIN. Retourne le PIN flow en 2 temps. */
@@ -42,10 +49,10 @@ class Tv(private val store: Store) {
         }
     }
 
-    suspend fun key(code: Int) = withContext(Dispatchers.IO) { mqtt().key(code) }
+    suspend fun key(code: Int) = withMqtt { it.key(code) }
 
     suspend fun diag(): String = withContext(Dispatchers.IO) {
-        try { "OK reçu: " + mqtt().ping() } catch (e: Exception) { "ÉCHEC ${e.javaClass.simpleName}: ${e.message}" }
+        try { "OK reçu: " + withMqtt { it.ping() } } catch (e: Exception) { "ÉCHEC ${e.javaClass.simpleName}: ${e.message}" }
     }
 
     suspend fun powerOff() = key(TitanClient.KEY_STANDBY)
@@ -57,11 +64,9 @@ class Tv(private val store: Store) {
     suspend fun launch(app: TvApp): Boolean = withContext(Dispatchers.IO) {
         when (app.method) {
             Method.DIAL -> Dial.launch(store.ip, app.target)
-            Method.SOURCE -> { runCatching { mqtt().key(TitanClient.KEY_SOURCE) }.isSuccess }
-            Method.DEEPLINK -> runCatching {
-                val r = mqtt().launchDeeplink(app.code, app.target)
-                !r.has("error")
-            }.getOrDefault(false)
+            Method.SOURCE -> runCatching { withMqtt { it.key(TitanClient.KEY_SOURCE) } }.isSuccess
+            Method.DEEPLINK -> runCatching { withMqtt { !it.launchDeeplink(app.code, app.target).has("error") } }
+                .getOrDefault(false)
         }
     }
 

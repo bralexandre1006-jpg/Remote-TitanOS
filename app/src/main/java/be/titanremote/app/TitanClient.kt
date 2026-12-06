@@ -45,9 +45,9 @@ class TitanClient(private val host: String) {
             socketFactory = sslFactory()
             isHttpsHostnameVerificationEnabled = false
             isCleanStart = true
-            keepAliveInterval = 30
-            connectionTimeout = 8
-            isAutomaticReconnect = true
+            keepAliveInterval = 20
+            connectionTimeout = 6
+            isAutomaticReconnect = false
             if (user != null) {
                 userName = user
                 password = pass?.toByteArray()

@@ -26,5 +26,9 @@ class Store(ctx: Context) {
     fun macro(code: String): String? = p.getString("macro_$code", null)
     fun setMacro(code: String, v: String) { p.edit().putString("macro_$code", v).apply() }
 
+    var padMode: Boolean
+        get() = p.getBoolean("pad", false)
+        set(v) { p.edit().putBoolean("pad", v).apply() }
+
     fun clearPairing() { p.edit().remove("user").remove("pass").apply() }
 }

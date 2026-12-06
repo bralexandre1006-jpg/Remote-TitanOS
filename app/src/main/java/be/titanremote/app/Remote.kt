@@ -5,7 +5,23 @@ import android.content.Intent
 import android.net.Uri
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.*
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import kotlin.math.abs
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -166,6 +182,10 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
         }
     }
     val apps = DEFAULT_APPS.associateBy { it.code }
+    var padMode by remember { mutableStateOf(store.padMode) }
+    var typing by remember { mutableStateOf(false) }
+    var wifiOk by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { while (true) { wifiOk = onHomeWifi(ctx, store.ip); delay(2000) } }
 
     BoxWithConstraints(
         Modifier.fillMaxSize()
@@ -189,7 +209,8 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
 
                 Row(Modifier.fillMaxWidth().appear(started, 0), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
-                    PowerButton(on) {
+                    PowerButton(if (!wifiOk) 2 else if (on) 0 else 1) {
+                        if (!wifiOk) { Toast.makeText(ctx, "Connecte-toi au Wi-Fi de la maison", Toast.LENGTH_SHORT).show(); return@PowerButton }
                         if (on) { on = false; act { tv.powerOff() } } else { on = true; act { tv.powerOn() } }
                         lockUntil = System.currentTimeMillis() + 12000
                     }
@@ -215,11 +236,25 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
                 }
                 Spacer(Modifier.height(28.dp))
 
-                Box(Modifier.fillMaxWidth().appear(started, 3), Alignment.Center) {
-                    DPad(
-                        onDir = { sendKey(it) },
-                        onOk = { sendKey(TitanClient.KEY_OK) },
-                    )
+                Box(Modifier.fillMaxWidth().height(286.dp).appear(started, 3), Alignment.Center) {
+                    AnimatedContent(padMode, transitionSpec = {
+                        (fadeIn(tween(220)) + scaleIn(spring(.7f, 300f), .85f)) togetherWith
+                            (fadeOut(tween(160)) + scaleOut(tween(160), .85f))
+                    }, label = "mode") { pad ->
+                        if (pad) TouchPad(onDir = { sendKey(it) }, onOk = { sendKey(TitanClient.KEY_OK) })
+                        else DPad(onDir = { sendKey(it) }, onOk = { sendKey(TitanClient.KEY_OK) })
+                    }
+                    Pressable({ typing = true }, Modifier.align(Alignment.BottomStart).offset(x = (-4).dp)
+                        .size(46.dp).neu(CircleShape, 8.dp), CircleShape) {
+                        Icon(Icons.Default.Keyboard, null, tint = Ink.copy(alpha = .8f), modifier = Modifier.size(22.dp))
+                    }
+                    Pressable({ padMode = !padMode; store.padMode = padMode }, Modifier.align(Alignment.BottomEnd).offset(x = 4.dp)
+                        .size(46.dp).neu(CircleShape, 8.dp), CircleShape) {
+                        Crossfade(padMode, label = "ic") { p ->
+                            if (p) Icon(Icons.Default.Adjust, null, tint = RedB, modifier = Modifier.size(24.dp))
+                            else Icon(Icons.Default.TouchApp, null, tint = Ink.copy(alpha = .8f), modifier = Modifier.size(22.dp))
+                        }
+                    }
                 }
                 Spacer(Modifier.height(26.dp))
 
@@ -239,25 +274,169 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
                 }
             }
         }
+        AnimatedVisibility(typing, Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(spring(.8f, 400f)) { it } + fadeIn(),
+            exit = slideOutVertically(tween(180)) { it } + fadeOut()) {
+            KeyboardBar(
+                onChar = { c -> act { tv.type(c) } },
+                onDelete = { act { tv.key(TitanClient.KEY_BACKSPACE) } },
+                onEnter = { act { tv.key(TitanClient.KEY_ENTER) } },
+                onClose = { typing = false })
+        }
+    }
+}
+
+fun onHomeWifi(ctx: Context, tvIp: String): Boolean {
+    val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val net = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(net) ?: return false
+    if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return false
+    val prefix = tvIp.substringBeforeLast(".", "")
+    val addrs = cm.getLinkProperties(net)?.linkAddresses ?: return true
+    return prefix.isEmpty() || addrs.any { it.address.hostAddress?.substringBeforeLast(".") == prefix }
+}
+
+@Composable
+private fun KeyboardBar(onChar: (Char) -> Unit, onDelete: () -> Unit, onEnter: () -> Unit, onClose: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val fr = remember { FocusRequester() }
+    val kb = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { fr.requestFocus(); kb?.show() }
+    val shape = RoundedCornerShape(30.dp)
+    Row(
+        Modifier.fillMaxWidth().imePadding().padding(16.dp).height(60.dp).neu(shape, 18.dp).padding(start = 22.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Default.Keyboard, null, tint = RedB, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.weight(1f)) {
+            if (text.isEmpty()) Text("Écris sur la TV…", color = Ink.copy(alpha = .35f), fontSize = 17.sp)
+            BasicTextField(
+                value = text,
+                onValueChange = { nv ->
+                    val common = text.commonPrefixWith(nv).length
+                    repeat(text.length - common) { onDelete() }
+                    nv.substring(common).forEach(onChar)
+                    text = nv
+                },
+                singleLine = true,
+                textStyle = TextStyle(color = Ink, fontSize = 17.sp),
+                cursorBrush = SolidColor(RedB),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onEnter() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(fr)
+            )
+        }
+        Pressable({ kb?.hide(); onClose() }, Modifier.size(44.dp), CircleShape) {
+            Icon(Icons.Default.Close, null, tint = Ink.copy(alpha = .7f), modifier = Modifier.size(22.dp))
+        }
     }
 }
 
 @Composable
-private fun PowerButton(on: Boolean, onClick: () -> Unit) {
-    val a by animateColorAsState(if (on) RedA else GreenA, tween(500), label = "a")
-    val b by animateColorAsState(if (on) RedB else GreenB, tween(500), label = "b")
-    val c by animateColorAsState(if (on) RedC else GreenC, tween(500), label = "c")
+private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    var finger by remember { mutableStateOf<Offset?>(null) }
+    val trail = remember { mutableStateListOf<Offset>() }
+    val ring = remember { Animatable(0f) }
+    var ringAt by remember { mutableStateOf(Offset.Zero) }
+    val shape = RoundedCornerShape(48.dp)
+    val touchA by animateFloatAsState(if (finger != null) 1f else 0f, tween(if (finger != null) 80 else 300), label = "t")
+    var lastFinger by remember { mutableStateOf(Offset.Zero) }
+    finger?.let { lastFinger = it }
+
+    Box(
+        Modifier.size(286.dp).clip(shape)
+            .background(Brush.linearGradient(listOf(Color(0xFF1D1E22), Color(0xFF141517))), shape)
+            .border(1.dp, Brush.verticalGradient(listOf(Color.Black.copy(alpha = .6f), Color.White.copy(alpha = .05f))), shape)
+            .pointerInput(Unit) {
+                val step = 42.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val t0 = System.currentTimeMillis()
+                    var anchor = down.position
+                    var moved = false
+                    var lastDir = -1
+                    var lastStepAt = 0L
+                    finger = down.position; trail.clear(); trail.add(down.position)
+                    while (true) {
+                        val ev = withTimeoutOrNull(60) { awaitPointerEvent() }
+                        val now = System.currentTimeMillis()
+                        if (ev != null) {
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                            val p = ch.position
+                            finger = p
+                            trail.add(p); if (trail.size > 14) trail.removeAt(0)
+                            val dx = p.x - anchor.x; val dy = p.y - anchor.y
+                            if (abs(dx) > step || abs(dy) > step) {
+                                val dir = if (abs(dx) > abs(dy)) (if (dx > 0) 0 else 2) else (if (dy > 0) 1 else 3)
+                                onDir(dirKey(dir)); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                anchor = p; moved = true; lastDir = dir; lastStepAt = now
+                            } else if (hypot(dx, dy) > 12.dp.toPx()) moved = true
+                            ch.consume()
+                        } else if (lastDir >= 0 && now - lastStepAt > 450) {
+                            onDir(dirKey(lastDir)); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            lastStepAt = now - 300
+                        }
+                        if (trail.size > 1 && ev == null) trail.removeAt(0)
+                    }
+                    if (!moved && System.currentTimeMillis() - t0 < 350) {
+                        onOk(); view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        ringAt = down.position
+                        scope.launch { ring.snapTo(0f); ring.animateTo(1f, tween(450, easing = FastOutSlowInEasing)) }
+                    }
+                    finger = null; trail.clear()
+                }
+            }
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val g = 22.dp.toPx()
+            var y = g / 2
+            while (y < size.height) {
+                var x = g / 2
+                while (x < size.width) { drawCircle(Color.White.copy(alpha = .07f), 1.3f * density, Offset(x, y)); x += g }
+                y += g
+            }
+            for (i in 1 until trail.size) {
+                val f = i / trail.size.toFloat()
+                drawLine(RedB.copy(alpha = .55f * f), trail[i - 1], trail[i], (4 + 10 * f) * density, StrokeCap.Round)
+            }
+            if (touchA > 0f) {
+                drawCircle(Brush.radialGradient(listOf(RedB.copy(alpha = .5f * touchA), Color.Transparent), lastFinger, 40.dp.toPx()), 40.dp.toPx(), lastFinger)
+                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .95f * touchA), Color.White.copy(alpha = .3f * touchA), Color.Transparent), lastFinger, 17.dp.toPx()), 17.dp.toPx(), lastFinger)
+            }
+            if (ring.value in 0.001f..0.999f) {
+                drawCircle(Color.White.copy(alpha = .5f * (1 - ring.value)), (10 + 50 * ring.value) * density, ringAt, style = Stroke(2.dp.toPx()))
+            }
+        }
+        Text("GLISSE · TAPE = OK", Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp),
+            color = Color.White.copy(alpha = .28f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
+    }
+}
+
+private fun dirKey(d: Int) = when (d) {
+    0 -> TitanClient.KEY_RIGHT; 1 -> TitanClient.KEY_DOWN; 2 -> TitanClient.KEY_LEFT; else -> TitanClient.KEY_UP
+}
+
+@Composable
+private fun PowerButton(state: Int, onClick: () -> Unit) {
+    val a by animateColorAsState(listOf(RedA, GreenA, Color(0xFF5A5B60))[state], tween(500), label = "a")
+    val b by animateColorAsState(listOf(RedB, GreenB, Color(0xFF3A3B40))[state], tween(500), label = "b")
+    val c by animateColorAsState(listOf(RedC, GreenC, Color(0xFF26272B))[state], tween(500), label = "c")
+    val glowOn by animateFloatAsState(if (state == 2) 0f else 1f, tween(500), label = "go")
     val pulse = rememberInfiniteTransition(label = "p")
     val glow by pulse.animateFloat(.55f, 1f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "g")
     Box(Modifier.size(76.dp), Alignment.Center) {
-        Box(Modifier.size(96.dp).graphicsLayer { alpha = glow }
+        Box(Modifier.size(96.dp).graphicsLayer { alpha = glow * glowOn }
             .background(Brush.radialGradient(listOf(b.copy(alpha = .55f), Color.Transparent)), CircleShape))
         Pressable(onClick, Modifier.size(76.dp)
             .shadow(16.dp, CircleShape, ambientColor = b, spotColor = b)
             .background(Brush.radialGradient(listOf(a, b, c), center = Offset(70f, 55f), radius = 230f), CircleShape)
             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .35f), Color.Transparent)), CircleShape),
             CircleShape, pressedScale = .86f) {
-            Icon(Icons.Default.PowerSettingsNew, null, tint = Color.White, modifier = Modifier.size(38.dp))
+            Icon(Icons.Default.PowerSettingsNew, null, tint = if (state == 2) Color(0xFF8D8E94) else Color.White, modifier = Modifier.size(38.dp))
         }
     }
 }

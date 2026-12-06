@@ -70,6 +70,8 @@ class Tv(private val store: Store) {
     suspend fun chUp() = key(TitanClient.KEY_CHUP)
     suspend fun chDown() = key(TitanClient.KEY_CHDOWN)
 
+    suspend fun type(ch: Char) = withMqtt { it.typeChar(ch) }
+
     val isOn: Boolean get() = client?.connected == true
 
     suspend fun launch(app: TvApp): Boolean = withContext(Dispatchers.IO) {

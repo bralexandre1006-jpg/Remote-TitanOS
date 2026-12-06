@@ -119,7 +119,7 @@ class TitanClient(private val host: String) {
     // ------------------------------------------------------------ commandes
     fun key(code: Int) = publish("rc", """{"key_code":$code}""")
 
-    fun typeChar(ch: Char) = publish("keyboard", """{"opcode":0,"text":"$ch"}""")
+    fun typeChar(ch: Char) = publish("keyboard", JSONObject().put("opcode", 0).put("text", ch.toString()).toString())
 
     fun launchDeeplink(code: String, url: String): JSONObject =
         request("deeplink", """{"app_code":"$code","url":"$url"}""")
@@ -145,6 +145,8 @@ class TitanClient(private val host: String) {
         const val KEY_SOURCE = 394
         const val KEY_PLAYPAUSE = 164
         const val KEY_CHUP = 402
+        const val KEY_BACKSPACE = 14
+        const val KEY_ENTER = 28
         const val KEY_CHDOWN = 403
 
         const val TITAN_CA = """-----BEGIN CERTIFICATE-----

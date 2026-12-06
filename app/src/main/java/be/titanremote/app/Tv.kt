@@ -1,7 +1,9 @@
 package be.titanremote.app
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
 
 /**
  * Coordinateur : garde une connexion MQTT authentifiée ouverte et expose
@@ -10,6 +12,7 @@ import kotlinx.coroutines.withContext
 class Tv(private val store: Store) {
 
     @Volatile private var client: TitanClient? = null
+    private val mq = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
 
     private fun freshClient(): TitanClient {
         client?.close()
@@ -22,18 +25,18 @@ class Tv(private val store: Store) {
     private fun mqtt(): TitanClient = client?.takeIf { it.connected } ?: freshClient()
 
     /** À appeler en fond régulièrement : garde la connexion chaude pour des appuis instantanés. */
-    suspend fun keepWarm() = withContext(Dispatchers.IO) {
+    suspend fun keepWarm() = withContext(mq) {
         runCatching { if (client?.connected != true) freshClient() }
     }
 
     /** Exécute une action MQTT ; si ça échoue, rouvre et réessaie une fois. */
-    private suspend fun <T> withMqtt(block: (TitanClient) -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T> withMqtt(block: (TitanClient) -> T): T = withContext(mq) {
         try { block(mqtt()) }
-        catch (e: Exception) { client = null; block(freshClient()) }
+        catch (e: Exception) { block(freshClient()) }
     }
 
     /** Tente la connexion MQTT authentifiée. Retourne null si OK, sinon le message d'erreur. */
-    suspend fun connect(): String? = withContext(Dispatchers.IO) {
+    suspend fun connect(): String? = withContext(mq) {
         if (!store.paired || store.ip.isBlank()) return@withContext "non appairé"
         try { freshClient(); null } catch (e: Exception) { "${e.javaClass.simpleName}: ${e.message}" }
     }
@@ -83,8 +86,8 @@ class Tv(private val store: Store) {
         if (m.isEmpty()) return@withContext false
         runCatching {
             withMqtt { c ->
-                c.key(TitanClient.KEY_HOME); Thread.sleep(1200)
-                for (k in m) { c.key(k); Thread.sleep(600) }
+                c.key(TitanClient.KEY_HOME); Thread.sleep(2500)
+                for (k in m) { c.key(k); Thread.sleep(750) }
             }
         }.isSuccess
     }

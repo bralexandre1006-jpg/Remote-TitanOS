@@ -45,9 +45,9 @@ class TitanClient(private val host: String) {
             socketFactory = sslFactory()
             isHttpsHostnameVerificationEnabled = false
             isCleanStart = true
-            keepAliveInterval = 5          // ping fréquent -> la TV garde la connexion ouverte
+            keepAliveInterval = 3
             connectionTimeout = 5
-            isAutomaticReconnect = true
+            isAutomaticReconnect = false
             if (user != null) {
                 userName = user
                 password = pass?.toByteArray()

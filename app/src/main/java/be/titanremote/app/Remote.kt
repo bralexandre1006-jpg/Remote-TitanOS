@@ -351,7 +351,7 @@ private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit) {
                 .background(Brush.linearGradient(listOf(Color(0xFF141517), Color(0xFF1B1C20))), inner)
                 .border(1.5.dp, Brush.verticalGradient(listOf(Color.Black.copy(alpha = .8f), Color.Transparent, Color.White.copy(alpha = .06f))), inner)
                 .pointerInput(Unit) {
-                    val stepPx = 60.dp.toPx()
+                    val firstPx = 28.dp.toPx(); val nextPx = 150.dp.toPx()
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         val t0 = System.currentTimeMillis()
@@ -372,7 +372,8 @@ private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit) {
                                 hist.addLast(now to p); while (hist.size > 1 && now - hist.first().first > 90) hist.removeFirst()
                                 trail.add(p); if (trail.size > 16) trail.removeAt(0)
                                 val dx = p.x - anchor.x; val dy = p.y - anchor.y
-                                if (abs(dx) > stepPx || abs(dy) > stepPx) {
+                                val need = if (lastDir < 0) firstPx else nextPx
+                                if (abs(dx) > need || abs(dy) > need) {
                                     val dir = if (abs(dx) > abs(dy)) (if (dx > 0) 0 else 2) else (if (dy > 0) 1 else 3)
                                     step(dir); anchor = p; moved = true; lastDir = dir; lastStepAt = now
                                 } else if (hypot(dx, dy) > 12.dp.toPx()) moved = true
@@ -391,7 +392,7 @@ private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit) {
                             val (ta, pa) = hist.first(); val (tb, pb) = hist.last()
                             val dt = (tb - ta).coerceAtLeast(1)
                             val v = hypot(pb.x - pa.x, pb.y - pa.y) / dt / density
-                            val extra = if (v > 3.2f) 2 else if (v > 2.2f) 1 else 0
+                            val extra = 0
                             if (extra > 0 && now - tb < 80) scope.launch {
                                 repeat(extra) { i -> delay(70L + i * 30L); step(lastDir) }
                             }

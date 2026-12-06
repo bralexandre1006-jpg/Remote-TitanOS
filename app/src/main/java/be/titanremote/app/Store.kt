@@ -34,6 +34,10 @@ class Store(ctx: Context) {
         get() = p.getString("amb", "AWKzr6n0ea0") ?: "AWKzr6n0ea0"
         set(v) { p.edit().putString("amb", v).apply() }
 
+    var ambianceList: List<String>
+        get() = (p.getString("ambList", null) ?: ambiance).split(",").filter { it.isNotBlank() }
+        set(v) { p.edit().putString("ambList", v.joinToString(",")).apply() }
+
     var sleepAt: Long
         get() = p.getLong("sleepAt", 0L)
         set(v) { p.edit().putLong("sleepAt", v).apply() }

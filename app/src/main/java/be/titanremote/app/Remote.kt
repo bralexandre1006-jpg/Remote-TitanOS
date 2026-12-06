@@ -737,42 +737,64 @@ private fun Wheel(n: Int, value: Int, label: (Int) -> String, onChange: (Int) ->
 @Composable
 private fun AmbianceSheet(store: Store, onLaunch: () -> Unit) {
     val ctx = LocalContext.current
-    var id by remember { mutableStateOf(store.ambiance) }
-    var title by remember { mutableStateOf<String?>(null) }
-    var img by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    LaunchedEffect(id) {
-        title = null; img = null
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            title = Dial.oembedTitle(id)
-            img = Dial.thumb(id)?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    val view = LocalView.current
+    val list = remember { mutableStateListOf<String>().apply { addAll(store.ambianceList) } }
+    var sel by remember { mutableStateOf(store.ambiance) }
+    val titles = remember { mutableStateMapOf<String, String>() }
+    val imgs = remember { mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap>() }
+    list.forEach { id ->
+        LaunchedEffect(id) {
+            if (titles[id] != null) return@LaunchedEffect
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                Dial.oembedTitle(id)?.let { titles[id] = it }
+                Dial.thumb(id)?.let { b -> android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap()?.let { imgs[id] = it } }
+            }
         }
     }
-    Text("Vidéo Ambiance", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+    Text("Vidéos Ambiance", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
     Spacer(Modifier.height(4.dp))
-    Text("N'importe quel lien YouTube", color = Color(0xFF8A8B90), fontSize = 13.sp)
-    Spacer(Modifier.height(16.dp))
-    Row(Modifier.fillMaxWidth().background(Color(0xFF141517), RoundedCornerShape(20.dp)).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(96.dp, 54.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF26272B)), Alignment.Center) {
-            img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title ?: "…", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Text("youtu.be/$id", color = Color(0xFF8A8B90), fontSize = 12.sp)
+    Text("Touche une vidéo pour la lancer · la lune lance celle en rouge", color = Color(0xFF8A8B90), fontSize = 13.sp)
+    Spacer(Modifier.height(14.dp))
+    Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        list.forEach { id ->
+            key(id) {
+                val on = id == sel
+                val bc by animateColorAsState(if (on) RedB else Color.Transparent, label = "bc")
+                Pressable({
+                    sel = id; store.ambiance = id; onLaunch()
+                }, Modifier.fillMaxWidth().background(Color(0xFF141517), RoundedCornerShape(18.dp))
+                    .border(1.5.dp, bc, RoundedCornerShape(18.dp)), RoundedCornerShape(18.dp), pressedScale = .97f) {
+                    Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(88.dp, 50.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF26272B))) {
+                            imgs[id]?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(titles[id] ?: "…", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (list.size > 1) Pressable({
+                            list.remove(id); store.ambianceList = list.toList()
+                            if (sel == id) { sel = list.first(); store.ambiance = sel }
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        }, Modifier.size(38.dp), CircleShape) {
+                            Icon(Icons.Default.Close, null, tint = Color(0xFF8A8B90), modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
         }
     }
     Spacer(Modifier.height(14.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        SheetBtn("Coller un lien", Modifier.weight(1f)) {
-            val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
-            val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
-            val v = Dial.videoId(txt)
-            if (v == null) Toast.makeText(ctx, "Copie d'abord un lien YouTube", Toast.LENGTH_SHORT).show()
-            else { id = v; store.ambiance = v }
+    SheetBtn("+ Ajouter le lien copié", Modifier.fillMaxWidth(), accent = true) {
+        val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+        val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+        val v = Dial.videoId(txt)
+        when {
+            v == null -> Toast.makeText(ctx, "Copie d'abord un lien YouTube", Toast.LENGTH_SHORT).show()
+            v in list -> Toast.makeText(ctx, "Déjà dans la liste", Toast.LENGTH_SHORT).show()
+            else -> { list.add(v); store.ambianceList = list.toList(); sel = v; store.ambiance = v
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
         }
-        SheetBtn("Lancer", Modifier.weight(1f), accent = true) { onLaunch() }
     }
 }
 

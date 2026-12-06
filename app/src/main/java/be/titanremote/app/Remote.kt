@@ -801,64 +801,74 @@ private fun AmbianceSheet(store: Store, onLaunch: () -> Unit) {
 
 @Composable
 private fun VolumeStrip(onUp: () -> Unit, onDown: () -> Unit) {
-    val shape = RoundedCornerShape(41.dp)
+    val outer = RoundedCornerShape(41.dp)
+    val inner = RoundedCornerShape(35.dp)
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    var level by remember { mutableFloatStateOf(.5f) }
-    val shown by animateFloatAsState(level, spring(.7f, 500f), label = "lv")
     var finger by remember { mutableStateOf<Offset?>(null) }
     var last by remember { mutableStateOf(Offset.Zero) }
     finger?.let { last = it }
-    val touchA by animateFloatAsState(if (finger != null) 1f else 0f, tween(if (finger != null) 80 else 400), label = "ta")
-    val bumpUp = remember { Animatable(0f) }
-    val bumpDown = remember { Animatable(0f) }
-    fun up() { onUp(); level = (level + .06f).coerceAtMost(1f); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        scope.launch { bumpUp.snapTo(1f); bumpUp.animateTo(0f, tween(350)) } }
-    fun down() { onDown(); level = (level - .06f).coerceAtLeast(0f); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        scope.launch { bumpDown.snapTo(1f); bumpDown.animateTo(0f, tween(350)) } }
+    val touchA by animateFloatAsState(if (finger != null) 1f else 0f, tween(if (finger != null) 80 else 350), label = "ta")
+    val edge = remember { Animatable(0f) }
+    var edgeUp by remember { mutableStateOf(true) }
+    fun step(up: Boolean) {
+        if (up) onUp() else onDown()
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        edgeUp = up
+        scope.launch { edge.snapTo(1f); edge.animateTo(0f, tween(380, easing = FastOutSlowInEasing)) }
+    }
 
-    Box(Modifier.size(82.dp, 150.dp).neu(shape).clip(shape)
-        .pointerInput(Unit) {
-            val stepPx = 16.dp.toPx()
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                var anchor = down.position.y
-                var moved = false
-                val t0 = System.currentTimeMillis()
-                finger = down.position
-                while (true) {
-                    val ev = awaitPointerEvent()
-                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!ch.pressed) break
-                    finger = ch.position
-                    val dy = ch.position.y - anchor
-                    if (abs(dy) > stepPx) {
-                        if (dy < 0) up() else down()
-                        anchor = ch.position.y; moved = true
-                    } else if (abs(ch.position.y - down.position.y) > 8.dp.toPx()) moved = true
-                    ch.consume()
+    Box(Modifier.size(82.dp, 150.dp).neu(outer).padding(6.dp)) {
+        Box(Modifier.fillMaxSize().clip(inner)
+            .background(Brush.linearGradient(listOf(Color(0xFF141517), Color(0xFF1B1C20))), inner)
+            .border(1.5.dp, Brush.verticalGradient(listOf(Color.Black.copy(alpha = .8f), Color.Transparent, Color.White.copy(alpha = .06f))), inner)
+            .pointerInput(Unit) {
+                val stepPx = 16.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    var anchor = down.position.y
+                    var moved = false
+                    val t0 = System.currentTimeMillis()
+                    finger = down.position
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        finger = ch.position
+                        val dy = ch.position.y - anchor
+                        if (abs(dy) > stepPx) { step(dy < 0); anchor = ch.position.y; moved = true }
+                        else if (abs(ch.position.y - down.position.y) > 8.dp.toPx()) moved = true
+                        ch.consume()
+                    }
+                    if (!moved && System.currentTimeMillis() - t0 < 400) step(down.position.y < size.height / 2f)
+                    finger = null
                 }
-                if (!moved && System.currentTimeMillis() - t0 < 400) {
-                    if (down.position.y < size.height / 2f) up() else down()
+            }, Alignment.Center
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val g = 14.dp.toPx()
+                val glowR = 50.dp.toPx()
+                var y = g / 2
+                while (y < size.height) {
+                    var x = g / 2 + (size.width % g) / 2
+                    while (x < size.width) {
+                        val near = (1 - hypot(x - last.x, y - last.y) / glowR).coerceIn(0f, 1f) * touchA
+                        drawCircle(lerpColor(Color.White.copy(alpha = .07f), RedA.copy(alpha = .9f), near), (1.2f + 1f * near) * density, Offset(x, y))
+                        x += g
+                    }
+                    y += g
                 }
-                finger = null
+                if (edge.value > 0f) {
+                    val w = 45.dp.toPx(); val e = edge.value
+                    drawRect(if (edgeUp) Brush.verticalGradient(listOf(RedB.copy(alpha = .45f * e), Color.Transparent), 0f, w)
+                             else Brush.verticalGradient(listOf(Color.Transparent, RedB.copy(alpha = .45f * e)), size.height - w, size.height))
+                }
+                if (touchA > 0f) {
+                    drawCircle(Brush.radialGradient(listOf(RedB.copy(alpha = .45f * touchA), Color.Transparent), last, 36.dp.toPx()), 36.dp.toPx(), last)
+                    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .9f * touchA), Color.White.copy(alpha = .25f * touchA), Color.Transparent), last, 13.dp.toPx()), 13.dp.toPx(), last)
+                }
             }
-        }
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val h = size.height * shown
-            drawRect(Brush.verticalGradient(listOf(RedB.copy(alpha = .38f), RedC.copy(alpha = .12f)), size.height - h, size.height),
-                Offset(0f, size.height - h), androidx.compose.ui.geometry.Size(size.width, h))
-            drawLine(RedA.copy(alpha = .7f), Offset(size.width * .22f, size.height - h), Offset(size.width * .78f, size.height - h), 2.dp.toPx(), StrokeCap.Round)
-            if (touchA > 0f) drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .22f * touchA), Color.Transparent), last, 40.dp.toPx()), 40.dp.toPx(), last)
-        }
-        Column(Modifier.fillMaxSize().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween) {
-            Icon(Icons.Rounded.Add, null, tint = Ink, modifier = Modifier.size(30.dp)
-                .graphicsLayer { val b = 1f + .3f * bumpUp.value; scaleX = b; scaleY = b; translationY = -6f * bumpUp.value * density })
-            Icon(Icons.Default.VolumeDown, null, tint = Ink, modifier = Modifier.size(26.dp))
-            Icon(Icons.Rounded.Remove, null, tint = Ink, modifier = Modifier.size(30.dp)
-                .graphicsLayer { val b = 1f + .3f * bumpDown.value; scaleX = b; scaleY = b; translationY = 6f * bumpDown.value * density })
+            Icon(Icons.Default.VolumeDown, null, tint = Ink.copy(alpha = .85f), modifier = Modifier.size(28.dp))
         }
     }
 }

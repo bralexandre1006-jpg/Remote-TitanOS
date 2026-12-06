@@ -137,6 +137,26 @@ fun RemoteScreen(store: Store, tv: Tv, onReset: () -> Unit) {
     }
     LaunchedEffect(Unit) {
         status = tv.connect()?.let { "Hors ligne — $it" } ?: "Connecté"
+        while (true) { kotlinx.coroutines.delay(3000); tv.keepWarm() }
+    }
+
+    var recCode by remember { mutableStateOf<String?>(null) }   // app en cours d'apprentissage
+    val recBuf = remember { mutableStateListOf<Int>() }
+    fun sendKey(code: Int) {
+        if (recCode != null) recBuf.add(code)
+        act { tv.key(code) }
+    }
+    fun onAppLong(app: TvApp) {
+        if (app.method != Method.MACRO) return
+        if (recCode == app.code) {                 // fin d'apprentissage
+            store.setMacro(app.code, recBuf.joinToString(","))
+            recCode = null
+            Toast.makeText(ctx, "Chemin ${app.label} enregistré (${recBuf.size} étapes)", Toast.LENGTH_SHORT).show()
+        } else {                                   // début
+            recBuf.clear(); recCode = app.code
+            act { tv.key(TitanClient.KEY_HOME) }
+            Toast.makeText(ctx, "Depuis l'accueil, navigue jusqu'à ${app.label} + OK, puis ré-appui long", Toast.LENGTH_LONG).show()
+        }
     }
 
     Column(
@@ -163,7 +183,17 @@ fun RemoteScreen(store: Store, tv: Tv, onReset: () -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(14.dp))
+
+        recCode?.let { rc ->
+            val name = DEFAULT_APPS.firstOrNull { it.code == rc }?.label ?: rc
+            Box(Modifier.fillMaxWidth().background(Color(0xFF2D9CFF).copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                .padding(14.dp)) {
+                Text("Apprentissage $name : navigue (flèches + OK) jusqu'à l'app, puis ré-appui long sur la tuile. Étapes: ${recBuf.size}",
+                    color = Color.White, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+        }
 
         // Power
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -182,13 +212,16 @@ fun RemoteScreen(store: Store, tv: Tv, onReset: () -> Unit) {
             apps.chunked(2).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { app ->
-                        AppTile(app, Modifier.weight(1f)) {
+                        AppTile(app, Modifier.weight(1f), onLongClick = { onAppLong(app) }) {
+                            if (recCode != null) return@AppTile
                             act {
                                 val ok = tv.launch(app)
                                 if (!ok) Toast.makeText(ctx,
-                                    if (app.method == Method.SOURCE) "Sources ouvertes — choisis avec les flèches"
-                                    else "${app.label} : lancement direct non dispo sur ce firmware",
-                                    Toast.LENGTH_SHORT).show()
+                                    when (app.method) {
+                                        Method.SOURCE -> "Sources ouvertes — choisis avec les flèches"
+                                        Method.MACRO -> "${app.label} : appui long pour apprendre le chemin"
+                                        else -> "${app.label} indisponible"
+                                    }, Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
@@ -207,17 +240,17 @@ fun RemoteScreen(store: Store, tv: Tv, onReset: () -> Unit) {
         Spacer(Modifier.height(18.dp))
 
         DPad(
-            onUp = { act { tv.key(TitanClient.KEY_UP) } },
-            onDown = { act { tv.key(TitanClient.KEY_DOWN) } },
-            onLeft = { act { tv.key(TitanClient.KEY_LEFT) } },
-            onRight = { act { tv.key(TitanClient.KEY_RIGHT) } },
-            onOk = { act { tv.key(TitanClient.KEY_OK) } },
+            onUp = { sendKey(TitanClient.KEY_UP) },
+            onDown = { sendKey(TitanClient.KEY_DOWN) },
+            onLeft = { sendKey(TitanClient.KEY_LEFT) },
+            onRight = { sendKey(TitanClient.KEY_RIGHT) },
+            onOk = { sendKey(TitanClient.KEY_OK) },
         )
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CtrlBtn(Icons.Default.ArrowBack, Modifier.weight(1f)) { act { tv.key(TitanClient.KEY_BACK) } }
-            CtrlBtn(Icons.Default.Home, Modifier.weight(1f)) { act { tv.key(TitanClient.KEY_HOME) } }
-            CtrlBtn(Icons.Default.PlayArrow, Modifier.weight(1f)) { act { tv.key(TitanClient.KEY_PLAYPAUSE) } }
+            CtrlBtn(Icons.Default.ArrowBack, Modifier.weight(1f)) { sendKey(TitanClient.KEY_BACK) }
+            CtrlBtn(Icons.Default.Home, Modifier.weight(1f)) { sendKey(TitanClient.KEY_HOME) }
+            CtrlBtn(Icons.Default.PlayArrow, Modifier.weight(1f)) { sendKey(TitanClient.KEY_PLAYPAUSE) }
         }
     }
 }
@@ -243,20 +276,22 @@ fun Field(label: String, value: String, onChange: (String) -> Unit, kb: Keyboard
 
 @Composable
 fun Pressable(onClick: () -> Unit, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(18.dp),
+              onLongClick: (() -> Unit)? = null,
               content: @Composable BoxScope.() -> Unit) {
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) 0.93f else 1f,
         spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium), label = "s")
     val haptic = LocalHapticFeedback.current
     Box(
-        Modifier.scale(scale).clip(shape).pointerInput(Unit) {
+        Modifier.scale(scale).clip(shape).pointerInput(onLongClick) {
             detectTapGestures(
                 onPress = {
                     pressed = true
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     tryAwaitRelease(); pressed = false
                 },
-                onTap = { onClick() }
+                onTap = { onClick() },
+                onLongPress = onLongClick?.let { cb -> { cb() } }
             )
         }, content = content
     )
@@ -288,9 +323,9 @@ fun PowerBtn(label: String, icon: ImageVector, accent: Color, modifier: Modifier
 }
 
 @Composable
-fun AppTile(app: TvApp, modifier: Modifier, onClick: () -> Unit) {
+fun AppTile(app: TvApp, modifier: Modifier, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val accent = Color(app.accent)
-    Pressable(onClick) {
+    Pressable(onClick, onLongClick = onLongClick) {
         Box(
             modifier.fillMaxWidth().height(96.dp)
                 .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.22f), Card)), RoundedCornerShape(20.dp))

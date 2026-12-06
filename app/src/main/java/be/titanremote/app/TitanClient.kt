@@ -45,9 +45,9 @@ class TitanClient(private val host: String) {
             socketFactory = sslFactory()
             isHttpsHostnameVerificationEnabled = false
             isCleanStart = true
-            keepAliveInterval = 20
-            connectionTimeout = 6
-            isAutomaticReconnect = false
+            keepAliveInterval = 5          // ping fréquent -> la TV garde la connexion ouverte
+            connectionTimeout = 5
+            isAutomaticReconnect = true
             if (user != null) {
                 userName = user
                 password = pass?.toByteArray()
@@ -93,8 +93,7 @@ class TitanClient(private val host: String) {
     }
 
     private fun publish(topic: String, payload: String) {
-        // QoS 1 : attend l'accusé de réception -> détecte une connexion morte.
-        client?.publish(topic, MqttMessage(payload.toByteArray()).apply { qos = 1 })
+        client?.publish(topic, MqttMessage(payload.toByteArray()).apply { qos = 0 })
     }
 
     // ------------------------------------------------------------ pairing

@@ -10,28 +10,26 @@ import kotlinx.coroutines.withContext
 class Tv(private val store: Store) {
 
     @Volatile private var client: TitanClient? = null
-    @Volatile private var lastUsed = 0L
-    private val now get() = System.currentTimeMillis()
 
     private fun freshClient(): TitanClient {
         client?.close()
         return TitanClient(store.ip).also {
             it.connectAuth(store.user!!, store.pass!!)
             client = it
-            lastUsed = now
         }
     }
 
-    /** Réutilise la connexion si elle est vivante ET récente (<7 s), sinon rouvre. */
-    private fun mqtt(): TitanClient {
-        val c = client
-        return if (c != null && c.connected && now - lastUsed < 7000) c else freshClient()
+    private fun mqtt(): TitanClient = client?.takeIf { it.connected } ?: freshClient()
+
+    /** À appeler en fond régulièrement : garde la connexion chaude pour des appuis instantanés. */
+    suspend fun keepWarm() = withContext(Dispatchers.IO) {
+        runCatching { if (client?.connected != true) freshClient() }
     }
 
-    /** Exécute une action MQTT ; si ça échoue (socket mort), rouvre et réessaie une fois. */
+    /** Exécute une action MQTT ; si ça échoue, rouvre et réessaie une fois. */
     private suspend fun <T> withMqtt(block: (TitanClient) -> T): T = withContext(Dispatchers.IO) {
-        try { val r = block(mqtt()); lastUsed = now; r }
-        catch (e: Exception) { client = null; val r = block(freshClient()); lastUsed = now; r }
+        try { block(mqtt()) }
+        catch (e: Exception) { client = null; block(freshClient()) }
     }
 
     /** Tente la connexion MQTT authentifiée. Retourne null si OK, sinon le message d'erreur. */
@@ -71,15 +69,26 @@ class Tv(private val store: Store) {
         when (app.method) {
             Method.DIAL -> Dial.launch(store.ip, app.target)
             Method.SOURCE -> runCatching { withMqtt { it.key(TitanClient.KEY_SOURCE) } }.isSuccess
-            Method.DEEPLINK -> runCatching { withMqtt { !it.launchDeeplink(app.code, app.target).has("error") } }
-                .getOrDefault(false)
+            Method.MACRO -> replayMacro(app.code)
         }
+    }
+
+    /** Rejoue le chemin appris pour cette app (Accueil puis la séquence enregistrée). */
+    suspend fun replayMacro(code: String): Boolean = withContext(Dispatchers.IO) {
+        val m = store.macro(code)?.split(",")?.filter { it.isNotBlank() }?.map { it.toInt() } ?: return@withContext false
+        if (m.isEmpty()) return@withContext false
+        runCatching {
+            withMqtt { c ->
+                c.key(TitanClient.KEY_HOME); Thread.sleep(1200)
+                for (k in m) { c.key(k); Thread.sleep(600) }
+            }
+        }.isSuccess
     }
 
     fun close() { client?.close(); client = null }
 }
 
-enum class Method { DIAL, DEEPLINK, SOURCE }
+enum class Method { DIAL, MACRO, SOURCE }
 
 data class TvApp(
     val label: String,
@@ -92,6 +101,6 @@ data class TvApp(
 val DEFAULT_APPS = listOf(
     TvApp("YouTube", "youtube", "YouTube", Method.DIAL, 0xFFFF0033),
     TvApp("Netflix", "netflix", "Netflix", Method.DIAL, 0xFFE50914),
-    TvApp("SmartOne", "smartone_iptv", "http://titanos.smartoneapp.com", Method.DEEPLINK, 0xFF2D9CFF),
+    TvApp("SmartOne", "smartone_iptv", "", Method.MACRO, 0xFF2D9CFF),
     TvApp("USB", "usb", "", Method.SOURCE, 0xFF8E8E93),
 )

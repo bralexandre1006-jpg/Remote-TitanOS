@@ -71,6 +71,7 @@ class Tv(private val store: Store) {
     suspend fun chDown() = key(TitanClient.KEY_CHDOWN)
 
     suspend fun type(ch: Char) = withMqtt { it.typeChar(ch) }
+    suspend fun backspace() = withMqtt { it.backspace() }
 
     val isOn: Boolean get() = client?.connected == true
 

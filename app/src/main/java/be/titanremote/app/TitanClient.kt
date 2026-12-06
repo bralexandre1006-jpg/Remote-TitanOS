@@ -121,6 +121,8 @@ class TitanClient(private val host: String) {
 
     fun typeChar(ch: Char) = publish("keyboard", JSONObject().put("opcode", 0).put("text", ch.toString()).toString())
 
+    fun backspace() = publish("keyboard", """{"opcode":1,"text":""}""")
+
     fun launchDeeplink(code: String, url: String): JSONObject =
         request("deeplink", """{"app_code":"$code","url":"$url"}""")
 

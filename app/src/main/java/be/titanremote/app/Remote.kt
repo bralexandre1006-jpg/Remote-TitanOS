@@ -182,8 +182,7 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
         }
     }
     val apps = DEFAULT_APPS.associateBy { it.code }
-    var padMode by remember { mutableStateOf(store.padMode) }
-    var typing by remember { mutableStateOf(false) }
+        var typing by remember { mutableStateOf(false) }
     var wifiOk by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { while (true) { wifiOk = onHomeWifi(ctx, store.ip); delay(2000) } }
 
@@ -236,25 +235,8 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
                 }
                 Spacer(Modifier.height(28.dp))
 
-                Box(Modifier.fillMaxWidth().height(286.dp).appear(started, 3), Alignment.Center) {
-                    AnimatedContent(padMode, transitionSpec = {
-                        (fadeIn(tween(220)) + scaleIn(spring(.7f, 300f), .85f)) togetherWith
-                            (fadeOut(tween(160)) + scaleOut(tween(160), .85f))
-                    }, label = "mode") { pad ->
-                        if (pad) TouchPad(onDir = { sendKey(it) }, onOk = { sendKey(TitanClient.KEY_OK) })
-                        else DPad(onDir = { sendKey(it) }, onOk = { sendKey(TitanClient.KEY_OK) })
-                    }
-                    Pressable({ typing = true }, Modifier.align(Alignment.BottomStart).offset(x = (-4).dp)
-                        .size(46.dp).neu(CircleShape, 8.dp), CircleShape) {
-                        Icon(Icons.Default.Keyboard, null, tint = Ink.copy(alpha = .8f), modifier = Modifier.size(22.dp))
-                    }
-                    Pressable({ padMode = !padMode; store.padMode = padMode }, Modifier.align(Alignment.BottomEnd).offset(x = 4.dp)
-                        .size(46.dp).neu(CircleShape, 8.dp), CircleShape) {
-                        Crossfade(padMode, label = "ic") { p ->
-                            if (p) Icon(Icons.Default.Adjust, null, tint = RedB, modifier = Modifier.size(24.dp))
-                            else Icon(Icons.Default.TouchApp, null, tint = Ink.copy(alpha = .8f), modifier = Modifier.size(22.dp))
-                        }
-                    }
+                Box(Modifier.fillMaxWidth().appear(started, 3)) {
+                    TouchPad(onDir = { sendKey(it) }, onOk = { sendKey(TitanClient.KEY_OK) })
                 }
                 Spacer(Modifier.height(26.dp))
 
@@ -267,8 +249,8 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
                         onLongClick = onReset) {
                         Icon(Icons.Default.Home, null, tint = Ink, modifier = Modifier.size(38.dp))
                     }
-                    Rocker(onUp = { sendKey(TitanClient.KEY_BACK) }, onDown = { sendKey(TitanClient.KEY_PLAYPAUSE) },
-                        top = Icons.AutoMirrored.Rounded.ArrowBack, bottom = Icons.Rounded.PlayArrow) {
+                    Rocker(onUp = { sendKey(TitanClient.KEY_BACK) }, onDown = { typing = true },
+                        top = Icons.AutoMirrored.Rounded.ArrowBack, bottom = Icons.Default.Keyboard) {
                         Box(Modifier.size(22.dp, 2.dp).background(Ink.copy(alpha = .18f), CircleShape))
                     }
                 }
@@ -279,7 +261,7 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
             exit = slideOutVertically(tween(180)) { it } + fadeOut()) {
             KeyboardBar(
                 onChar = { c -> act { tv.type(c) } },
-                onDelete = { act { tv.key(TitanClient.KEY_BACKSPACE) } },
+                onDelete = { act { tv.backspace() } },
                 onEnter = { act { tv.key(TitanClient.KEY_ENTER) } },
                 onClose = { typing = false })
         }
@@ -341,80 +323,124 @@ private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit) {
     val trail = remember { mutableStateListOf<Offset>() }
     val ring = remember { Animatable(0f) }
     var ringAt by remember { mutableStateOf(Offset.Zero) }
-    val shape = RoundedCornerShape(48.dp)
-    val touchA by animateFloatAsState(if (finger != null) 1f else 0f, tween(if (finger != null) 80 else 300), label = "t")
+    val edge = remember { Animatable(0f) }
+    var edgeDir by remember { mutableIntStateOf(0) }
+    val outer = RoundedCornerShape(46.dp)
+    val inner = RoundedCornerShape(38.dp)
+    val touchA by animateFloatAsState(if (finger != null) 1f else 0f, tween(if (finger != null) 80 else 350), label = "t")
+    val press by animateFloatAsState(if (finger != null) .985f else 1f, spring(.5f, 600f), label = "p")
     var lastFinger by remember { mutableStateOf(Offset.Zero) }
     finger?.let { lastFinger = it }
 
+    fun step(dir: Int) {
+        onDir(dirKey(dir)); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        edgeDir = dir
+        scope.launch { edge.snapTo(1f); edge.animateTo(0f, tween(420, easing = FastOutSlowInEasing)) }
+    }
+
     Box(
-        Modifier.size(286.dp).clip(shape)
-            .background(Brush.linearGradient(listOf(Color(0xFF1D1E22), Color(0xFF141517))), shape)
-            .border(1.dp, Brush.verticalGradient(listOf(Color.Black.copy(alpha = .6f), Color.White.copy(alpha = .05f))), shape)
-            .pointerInput(Unit) {
-                val step = 42.dp.toPx()
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    val t0 = System.currentTimeMillis()
-                    var anchor = down.position
-                    var moved = false
-                    var lastDir = -1
-                    var lastStepAt = 0L
-                    finger = down.position; trail.clear(); trail.add(down.position)
-                    while (true) {
-                        val ev = withTimeoutOrNull(60) { awaitPointerEvent() }
-                        val now = System.currentTimeMillis()
-                        if (ev != null) {
-                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!ch.pressed) break
-                            val p = ch.position
-                            finger = p
-                            trail.add(p); if (trail.size > 14) trail.removeAt(0)
-                            val dx = p.x - anchor.x; val dy = p.y - anchor.y
-                            if (abs(dx) > step || abs(dy) > step) {
-                                val dir = if (abs(dx) > abs(dy)) (if (dx > 0) 0 else 2) else (if (dy > 0) 1 else 3)
-                                onDir(dirKey(dir)); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                anchor = p; moved = true; lastDir = dir; lastStepAt = now
-                            } else if (hypot(dx, dy) > 12.dp.toPx()) moved = true
-                            ch.consume()
-                        } else if (lastDir >= 0 && now - lastStepAt > 450) {
-                            onDir(dirKey(lastDir)); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            lastStepAt = now - 300
+        Modifier.fillMaxWidth().height(300.dp)
+            .graphicsLayer { scaleX = press; scaleY = press }
+            .neu(outer, 16.dp).padding(9.dp)
+    ) {
+        Box(
+            Modifier.fillMaxSize().clip(inner)
+                .background(Brush.linearGradient(listOf(Color(0xFF141517), Color(0xFF1B1C20))), inner)
+                .border(1.5.dp, Brush.verticalGradient(listOf(Color.Black.copy(alpha = .8f), Color.Transparent, Color.White.copy(alpha = .06f))), inner)
+                .pointerInput(Unit) {
+                    val stepPx = 40.dp.toPx()
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val t0 = System.currentTimeMillis()
+                        var anchor = down.position
+                        var moved = false
+                        var lastDir = -1
+                        var lastStepAt = 0L
+                        val hist = ArrayDeque<Pair<Long, Offset>>()
+                        finger = down.position; trail.clear(); trail.add(down.position)
+                        while (true) {
+                            val ev = withTimeoutOrNull(60) { awaitPointerEvent() }
+                            val now = System.currentTimeMillis()
+                            if (ev != null) {
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!ch.pressed) break
+                                val p = ch.position
+                                finger = p
+                                hist.addLast(now to p); while (hist.size > 1 && now - hist.first().first > 90) hist.removeFirst()
+                                trail.add(p); if (trail.size > 16) trail.removeAt(0)
+                                val dx = p.x - anchor.x; val dy = p.y - anchor.y
+                                if (abs(dx) > stepPx || abs(dy) > stepPx) {
+                                    val dir = if (abs(dx) > abs(dy)) (if (dx > 0) 0 else 2) else (if (dy > 0) 1 else 3)
+                                    step(dir); anchor = p; moved = true; lastDir = dir; lastStepAt = now
+                                } else if (hypot(dx, dy) > 12.dp.toPx()) moved = true
+                                ch.consume()
+                            } else {
+                                if (lastDir >= 0 && now - lastStepAt > 450) { step(lastDir); lastStepAt = now - 300 }
+                                if (trail.size > 1) trail.removeAt(0)
+                            }
                         }
-                        if (trail.size > 1 && ev == null) trail.removeAt(0)
+                        val now = System.currentTimeMillis()
+                        if (!moved && now - t0 < 350) {
+                            onOk(); view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            ringAt = down.position
+                            scope.launch { ring.snapTo(0f); ring.animateTo(1f, tween(500, easing = FastOutSlowInEasing)) }
+                        } else if (lastDir >= 0 && hist.size > 1) {
+                            val (ta, pa) = hist.first(); val (tb, pb) = hist.last()
+                            val dt = (tb - ta).coerceAtLeast(1)
+                            val v = hypot(pb.x - pa.x, pb.y - pa.y) / dt / density
+                            val extra = ((v - 0.9f) / 0.6f).toInt().coerceIn(0, 4)
+                            if (extra > 0 && now - tb < 80) scope.launch {
+                                repeat(extra) { i -> delay(70L + i * 30L); step(lastDir) }
+                            }
+                        }
+                        finger = null; trail.clear()
                     }
-                    if (!moved && System.currentTimeMillis() - t0 < 350) {
-                        onOk(); view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        ringAt = down.position
-                        scope.launch { ring.snapTo(0f); ring.animateTo(1f, tween(450, easing = FastOutSlowInEasing)) }
+                }
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val g = 22.dp.toPx()
+                val glowR = 90.dp.toPx()
+                var y = g / 2
+                while (y < size.height) {
+                    var x = g / 2
+                    while (x < size.width) {
+                        val d = hypot(x - lastFinger.x, y - lastFinger.y)
+                        val near = (1 - d / glowR).coerceIn(0f, 1f) * touchA
+                        drawCircle(lerpColor(Color.White.copy(alpha = .07f), RedA.copy(alpha = .9f), near), (1.3f + 1.2f * near) * density, Offset(x, y))
+                        x += g
                     }
-                    finger = null; trail.clear()
+                    y += g
+                }
+                if (edge.value > 0f) {
+                    val e = edge.value; val w = 70.dp.toPx()
+                    val br = when (edgeDir) {
+                        0 -> Brush.horizontalGradient(listOf(Color.Transparent, RedB.copy(alpha = .45f * e)), size.width - w, size.width)
+                        2 -> Brush.horizontalGradient(listOf(RedB.copy(alpha = .45f * e), Color.Transparent), 0f, w)
+                        1 -> Brush.verticalGradient(listOf(Color.Transparent, RedB.copy(alpha = .45f * e)), size.height - w, size.height)
+                        else -> Brush.verticalGradient(listOf(RedB.copy(alpha = .45f * e), Color.Transparent), 0f, w)
+                    }
+                    drawRect(br)
+                }
+                for (i in 1 until trail.size) {
+                    val f = i / trail.size.toFloat()
+                    drawLine(RedB.copy(alpha = .6f * f), trail[i - 1], trail[i], (3 + 11 * f) * density, StrokeCap.Round)
+                }
+                if (touchA > 0f) {
+                    drawCircle(Brush.radialGradient(listOf(RedB.copy(alpha = .45f * touchA), Color.Transparent), lastFinger, 48.dp.toPx()), 48.dp.toPx(), lastFinger)
+                    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .95f * touchA), Color.White.copy(alpha = .3f * touchA), Color.Transparent), lastFinger, 17.dp.toPx()), 17.dp.toPx(), lastFinger)
+                }
+                if (ring.value in 0.001f..0.999f) {
+                    val r = ring.value
+                    drawCircle(Color.White.copy(alpha = .55f * (1 - r)), (12 + 60 * r) * density, ringAt, style = Stroke((3 - 2 * r) * density))
+                    drawCircle(RedB.copy(alpha = .25f * (1 - r)), (12 + 30 * r) * density, ringAt)
                 }
             }
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val g = 22.dp.toPx()
-            var y = g / 2
-            while (y < size.height) {
-                var x = g / 2
-                while (x < size.width) { drawCircle(Color.White.copy(alpha = .07f), 1.3f * density, Offset(x, y)); x += g }
-                y += g
-            }
-            for (i in 1 until trail.size) {
-                val f = i / trail.size.toFloat()
-                drawLine(RedB.copy(alpha = .55f * f), trail[i - 1], trail[i], (4 + 10 * f) * density, StrokeCap.Round)
-            }
-            if (touchA > 0f) {
-                drawCircle(Brush.radialGradient(listOf(RedB.copy(alpha = .5f * touchA), Color.Transparent), lastFinger, 40.dp.toPx()), 40.dp.toPx(), lastFinger)
-                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .95f * touchA), Color.White.copy(alpha = .3f * touchA), Color.Transparent), lastFinger, 17.dp.toPx()), 17.dp.toPx(), lastFinger)
-            }
-            if (ring.value in 0.001f..0.999f) {
-                drawCircle(Color.White.copy(alpha = .5f * (1 - ring.value)), (10 + 50 * ring.value) * density, ringAt, style = Stroke(2.dp.toPx()))
-            }
         }
-        Text("GLISSE · TAPE = OK", Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp),
-            color = Color.White.copy(alpha = .28f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
     }
 }
+
+private fun lerpColor(a: Color, b: Color, f: Float) = Color(
+    a.red + (b.red - a.red) * f, a.green + (b.green - a.green) * f, a.blue + (b.blue - a.blue) * f, a.alpha + (b.alpha - a.alpha) * f)
 
 private fun dirKey(d: Int) = when (d) {
     0 -> TitanClient.KEY_RIGHT; 1 -> TitanClient.KEY_DOWN; 2 -> TitanClient.KEY_LEFT; else -> TitanClient.KEY_UP

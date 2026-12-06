@@ -96,13 +96,13 @@ object Lounge {
         val s = Regex("\\[\"c\",\"([^\"]+)\"").find(first)?.groupValues?.get(1) ?: return "étape 3 : bind (" + first.take(150) + ")"
         val g = Regex("\\[\"S\",\"([^\"]+)\"").find(first)?.groupValues?.get(1) ?: return "étape 3b : gsession (" + first.take(150) + ")"
         Thread.sleep(1500)
-        return http.newCall(Request.Builder().url(url(2, "&SID=$s&gsessionid=$g")).post(form(
+        http.newCall(Request.Builder().url(url(2, "&SID=$s&gsessionid=$g")).post(form(
             "count" to "1", "ofs" to "0",
             "req0__sc" to "setPlaylist", "req0_videoId" to videoId, "req0_videoIds" to videoId,
             "req0_currentTime" to "0", "req0_currentIndex" to "-1", "req0_listId" to "",
             "req0_audioOnly" to "false", "req0_params" to "", "req0_playerParams" to "",
             "req0_prioritizeMobileSenderPlaybackStateOnConnection" to "true",
-        )).build()).execute().use { if (!it.isSuccessful) return "étape 4 : play " + it.code + " " + it.body?.string()?.take(150) }
+        )).build()).execute().use { r -> if (!r.isSuccessful) return "étape 4 : play " + r.code + " " + r.body?.string()?.take(150); Unit }
         Thread.sleep(2500)
         runCatching {
             http.newCall(Request.Builder().url(url(3, "&SID=$s&gsessionid=$g")).post(form(

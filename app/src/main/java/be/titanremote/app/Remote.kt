@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import kotlin.math.abs
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -281,12 +282,14 @@ fun onHomeWifi(ctx: Context, tvIp: String): Boolean {
 @Composable
 private fun KeyboardBar(onChar: (Char) -> Unit, onDelete: () -> Unit, onEnter: () -> Unit, onClose: () -> Unit) {
     var text by remember { mutableStateOf("") }
+    var sent by remember { mutableIntStateOf(0) }
     val fr = remember { FocusRequester() }
     val kb = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { fr.requestFocus(); kb?.show() }
     val shape = RoundedCornerShape(30.dp)
     Row(
-        Modifier.fillMaxWidth().imePadding().padding(16.dp).height(60.dp).neu(shape, 18.dp).padding(start = 22.dp, end = 8.dp),
+        Modifier.fillMaxWidth().imePadding().padding(16.dp).height(60.dp).neu(shape, 18.dp)
+            .pointerInput(Unit) { detectTapGestures { fr.requestFocus() } }.padding(start = 22.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Default.Keyboard, null, tint = RedB, modifier = Modifier.size(22.dp))
@@ -297,14 +300,14 @@ private fun KeyboardBar(onChar: (Char) -> Unit, onDelete: () -> Unit, onEnter: (
                 value = text,
                 onValueChange = { nv ->
                     val common = text.commonPrefixWith(nv).length
-                    repeat(text.length - common) { onDelete() }
-                    nv.substring(common).forEach(onChar)
+                    repeat(minOf(text.length - common, sent)) { onDelete(); sent-- }
+                    nv.substring(common).forEach { onChar(it); sent++ }
                     text = nv
                 },
                 singleLine = true,
                 textStyle = TextStyle(color = Ink, fontSize = 17.sp),
                 cursorBrush = SolidColor(RedB),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onEnter() }),
                 modifier = Modifier.fillMaxWidth().focusRequester(fr)
             )
@@ -348,7 +351,7 @@ private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit) {
                 .background(Brush.linearGradient(listOf(Color(0xFF141517), Color(0xFF1B1C20))), inner)
                 .border(1.5.dp, Brush.verticalGradient(listOf(Color.Black.copy(alpha = .8f), Color.Transparent, Color.White.copy(alpha = .06f))), inner)
                 .pointerInput(Unit) {
-                    val stepPx = 40.dp.toPx()
+                    val stepPx = 60.dp.toPx()
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         val t0 = System.currentTimeMillis()
@@ -375,7 +378,7 @@ private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit) {
                                 } else if (hypot(dx, dy) > 12.dp.toPx()) moved = true
                                 ch.consume()
                             } else {
-                                if (lastDir >= 0 && now - lastStepAt > 450) { step(lastDir); lastStepAt = now - 300 }
+                                if (lastDir >= 0 && now - lastStepAt > 800) { step(lastDir); lastStepAt = now - 550 }
                                 if (trail.size > 1) trail.removeAt(0)
                             }
                         }
@@ -388,7 +391,7 @@ private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit) {
                             val (ta, pa) = hist.first(); val (tb, pb) = hist.last()
                             val dt = (tb - ta).coerceAtLeast(1)
                             val v = hypot(pb.x - pa.x, pb.y - pa.y) / dt / density
-                            val extra = ((v - 0.9f) / 0.6f).toInt().coerceIn(0, 4)
+                            val extra = if (v > 3.2f) 2 else if (v > 2.2f) 1 else 0
                             if (extra > 0 && now - tb < 80) scope.launch {
                                 repeat(extra) { i -> delay(70L + i * 30L); step(lastDir) }
                             }

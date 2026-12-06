@@ -73,7 +73,11 @@ class Tv(private val store: Store) {
     suspend fun type(ch: Char) = withMqtt { it.typeChar(ch) }
     suspend fun backspace() = withMqtt { it.backspace() }
 
-    suspend fun ambiance() = withContext(Dispatchers.IO) { Dial.youtube(store.ip, store.ambiance) }
+    suspend fun ambiance(): Boolean {
+        val ok = withContext(Dispatchers.IO) { Dial.youtube(store.ip, store.ambiance) }
+        if (ok) { kotlinx.coroutines.delay(3500); runCatching { key(TitanClient.KEY_OK) } }
+        return ok
+    }
 
     val isOn: Boolean get() = client?.connected == true
 

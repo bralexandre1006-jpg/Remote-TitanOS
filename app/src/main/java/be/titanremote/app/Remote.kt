@@ -248,7 +248,8 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
                 Spacer(Modifier.height(28.dp))
 
                 Box(Modifier.fillMaxWidth().appear(started, 3)) {
-                    TouchPad(onDir = { sendKey(it) }, onOk = { sendKey(TitanClient.KEY_OK) })
+                    TouchPad(onDir = { sendKey(it) }, onOk = { sendKey(TitanClient.KEY_OK) },
+                        onBack = { sendKey(TitanClient.KEY_BACK) }, onPlayPause = { sendKey(TitanClient.KEY_PLAYPAUSE) })
                 }
                 Spacer(Modifier.height(26.dp))
 
@@ -350,7 +351,8 @@ private fun KeyboardBar(onSend: (String) -> Unit, onClose: () -> Unit) {
 }
 
 @Composable
-private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit) {
+private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit, onBack: () -> Unit, onPlayPause: () -> Unit) {
+    var pendingTap by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     var finger by remember { mutableStateOf<Offset?>(null) }
@@ -390,6 +392,7 @@ private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit) {
                         var moved = false
                         var lastDir = -1
                         var lastStepAt = 0L
+                        var longDone = false
                         val hist = ArrayDeque<Pair<Long, Offset>>()
                         finger = down.position; trail.clear(); trail.add(down.position)
                         while (true) {
@@ -410,13 +413,24 @@ private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit) {
                                 } else if (hypot(dx, dy) > 12.dp.toPx()) moved = true
                                 ch.consume()
                             } else {
+                                if (!moved && !longDone && now - t0 > 500) {
+                                    longDone = true; onBack()
+                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                    ringAt = down.position
+                                    scope.launch { ring.snapTo(0f); ring.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
+                                }
                                 if (lastDir >= 0 && now - lastStepAt > 800) { step(lastDir); lastStepAt = now - 550 }
                                 if (trail.size > 1) trail.removeAt(0)
                             }
                         }
                         val now = System.currentTimeMillis()
-                        if (!moved && now - t0 < 350) {
-                            onOk(); view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        if (longDone) {
+                        } else if (!moved && now - t0 < 350) {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            if (pendingTap?.isActive == true) {
+                                pendingTap?.cancel(); pendingTap = null; onPlayPause()
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            } else pendingTap = scope.launch { delay(250); onOk() }
                             ringAt = down.position
                             scope.launch { ring.snapTo(0f); ring.animateTo(1f, tween(500, easing = FastOutSlowInEasing)) }
                         } else if (lastDir >= 0 && hist.size > 1) {

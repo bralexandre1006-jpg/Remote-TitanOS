@@ -144,6 +144,8 @@ class TitanClient(private val host: String) {
         const val KEY_STANDBY = 116
         const val KEY_SOURCE = 394
         const val KEY_PLAYPAUSE = 164
+        const val KEY_CHUP = 402
+        const val KEY_CHDOWN = 403
 
         const val TITAN_CA = """-----BEGIN CERTIFICATE-----
 MIIFszCCA5ugAwIBAgIUKKf5oPbMLyZOQKygD5UL0iixNVowDQYJKoZIhvcNAQEL

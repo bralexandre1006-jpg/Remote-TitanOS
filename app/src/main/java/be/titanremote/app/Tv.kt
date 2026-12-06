@@ -64,6 +64,10 @@ class Tv(private val store: Store) {
     suspend fun volUp() = key(TitanClient.KEY_VOLUP)
     suspend fun volDown() = key(TitanClient.KEY_VOLDOWN)
     suspend fun mute() = key(TitanClient.KEY_MUTE)
+    suspend fun chUp() = key(TitanClient.KEY_CHUP)
+    suspend fun chDown() = key(TitanClient.KEY_CHDOWN)
+
+    val isOn: Boolean get() = client?.connected == true
 
     suspend fun launch(app: TvApp): Boolean = withContext(Dispatchers.IO) {
         when (app.method) {

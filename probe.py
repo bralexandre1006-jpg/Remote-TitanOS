@@ -387,15 +387,17 @@ def main():
         code = args[args.index("--trylaunch") + 1]
         t = Titan.load(host).connect()
         app = next((a for a in t.installed_apps() if a.get("code") == code), {})
-        print("app:", json.dumps(app, ensure_ascii=False))
+        code, url, aid = app.get("code"), app.get("url"), app.get("id")
+        atype, typ = app.get("app_type"), app.get("type")
+        print("app:", json.dumps({"id": aid, "code": code, "url": url, "app_type": atype}, ensure_ascii=False))
         variants = [
-            ("deeplink", {"app_code": app.get("code"), "url": app.get("url")}),
-            ("deeplink_v2", {"app_code": app.get("code"), "url": app.get("url")}),
-            ("deeplink", {"app_id": app.get("id"), "url": app.get("url")}),
-            ("deeplink", {"app": app}),
-            ("deeplink", app),
-            ("launch", {"app_code": app.get("code"), "url": app.get("url")}),
-            ("app", {"app_code": app.get("code"), "url": app.get("url")}),
+            ("deeplink", {"app_code": str(aid), "url": url}),
+            ("deeplink", {"app_code": code, "url": url, "app_type": atype}),
+            ("deeplink", {"app_code": code, "url": url, "type": typ}),
+            ("deeplink", {"app_code": code, "url": ""}),
+            ("deeplink", {"app_code": code, "url": url, "market": "BE"}),
+            ("deeplink", {"app_code": str(aid), "url": url, "app_type": atype}),
+            ("deeplink", {"app_code": code, "app_type": atype, "url": url, "id": aid}),
         ]
         for topic, payload in variants:
             print(f"\n>> {topic}  {json.dumps(payload, ensure_ascii=False)[:90]}")

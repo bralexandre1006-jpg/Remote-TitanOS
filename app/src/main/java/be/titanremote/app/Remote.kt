@@ -159,7 +159,7 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
             if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) stoppedAt = System.currentTimeMillis()
             if (e == androidx.lifecycle.Lifecycle.Event.ON_START && stoppedAt > 0 &&
-                System.currentTimeMillis() - stoppedAt > 60_000) { tv.reset(); epoch++ }
+                System.currentTimeMillis() - stoppedAt > 1_500) { tv.reset(); epoch++ }
         }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }

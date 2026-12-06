@@ -152,7 +152,19 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
     }
     var on by remember { mutableStateOf(true) }
     var lockUntil by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
+    var epoch by remember { mutableIntStateOf(0) }
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        var stoppedAt = 0L
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) stoppedAt = System.currentTimeMillis()
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_START && stoppedAt > 0 &&
+                System.currentTimeMillis() - stoppedAt > 60_000) { tv.reset(); epoch++ }
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(epoch) {
         tv.connect()
         while (true) {
             if (System.currentTimeMillis() > lockUntil) on = tv.isOn

@@ -12,7 +12,16 @@ import java.util.concurrent.Executors
 class Tv(private val store: Store) {
 
     @Volatile private var client: TitanClient? = null
-    private val mq = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private var exec = Executors.newSingleThreadExecutor()
+    @Volatile private var mq = exec.asCoroutineDispatcher()
+
+    /** Repart de zéro : nouveau fil MQTT, ancienne connexion fermée en arrière-plan. */
+    fun reset() {
+        val old = client; client = null
+        Thread { old?.close() }.start()
+        exec.shutdownNow()
+        exec = Executors.newSingleThreadExecutor(); mq = exec.asCoroutineDispatcher()
+    }
 
     private fun freshClient(): TitanClient {
         client?.close()

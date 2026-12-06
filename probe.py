@@ -398,6 +398,8 @@ def main():
             ("deeplink", {"app_code": code, "url": url, "market": "BE"}),
             ("deeplink", {"app_code": str(aid), "url": url, "app_type": atype}),
             ("deeplink", {"app_code": code, "app_type": atype, "url": url, "id": aid}),
+            ("deeplink", {"url": url}),
+            ("deeplink", {"app_code": code}),
         ]
         for topic, payload in variants:
             print(f"\n>> {topic}  {json.dumps(payload, ensure_ascii=False)[:90]}")
@@ -408,7 +410,20 @@ def main():
         name = args[args.index("--key") + 1]
         t = Titan.load(host).connect()
         t.key(name); time.sleep(0.5); t.close()
-        print(f"Touche {name} envoyee.")
+        print(f"Touche {name} envoyee (regarde la TV).")
+    elif "--dial" in args:
+        import requests
+        name = args[args.index("--dial") + 1]
+        origins = {"YouTube": "https://www.youtube.com", "YouTubeTV": "https://www.youtube.com",
+                   "Netflix": "https://www.netflix.com", "AmazonInstantVideo": None}
+        hdr = {}
+        if origins.get(name):
+            hdr["Origin"] = origins[name]
+        try:
+            r = requests.post(f"http://{host}:56789/apps/{name}", headers=hdr, timeout=6)
+            print(f"DIAL {name}: HTTP {r.status_code}  {r.text[:120]}")
+        except Exception as e:
+            print(f"DIAL {name}: erreur {e}")
     elif "--on" in args:
         mac = args[args.index("--on") + 1] if args.index("--on") + 1 < len(args) else None
         if not mac:

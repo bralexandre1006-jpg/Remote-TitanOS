@@ -22,12 +22,22 @@ object Dial {
         "AmazonInstantVideo" to null,
     )
 
-    fun youtube(host: String, videoId: String): Boolean = try {
-        val b = Request.Builder().url("http://$host:56789/apps/YouTube")
-            .header("Origin", "https://www.youtube.com")
-            .post("v=$videoId".toRequestBody("text/plain; charset=utf-8".toMediaType()))
-        http.newCall(b.build()).execute().use { it.isSuccessful || it.code == 201 }
-    } catch (e: Exception) { false }
+    fun youtube(host: String, videoId: String): Boolean {
+        val direct = try {
+            val b = Request.Builder().url("http://$host:56789/apps/YouTube")
+                .header("Origin", "https://www.youtube.com")
+                .post("v=$videoId".toRequestBody("text/plain; charset=utf-8".toMediaType()))
+            http.newCall(b.build()).execute().use { it.isSuccessful }
+        } catch (e: Exception) { false }
+        if (direct) return true
+        return try { Lounge.play(host, videoId) } catch (e: Exception) { false }
+    }
+
+    fun screenId(host: String): String? = try {
+        http.newCall(Request.Builder().url("http://$host:56789/apps/YouTube").build()).execute().use {
+            Regex("<screenId>([^<]+)</screenId>").find(it.body?.string().orEmpty())?.groupValues?.get(1)
+        }
+    } catch (e: Exception) { null }
 
     fun oembedTitle(videoId: String): String? = try {
         http.newCall(Request.Builder().url("https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=$videoId").build())
@@ -51,6 +61,41 @@ object Dial {
             origins[name]?.let { b.header("Origin", it) }
             http.newCall(b.build()).execute().use { it.isSuccessful || it.code == 201 }
         } catch (e: Exception) { false }
+    }
+}
+
+/** YouTube Lounge : demande à l'app YouTube de la TV de lire une vidéo précise. */
+object Lounge {
+    private val http = OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
+    private const val BIND = "https://www.youtube.com/api/lounge/bc/bind"
+
+    private fun form(vararg kv: Pair<String, String>) = okhttp3.FormBody.Builder().apply { kv.forEach { add(it.first, it.second) } }.build()
+
+    fun play(host: String, videoId: String): Boolean {
+        var sid = Dial.screenId(host)
+        if (sid == null) {
+            Dial.launch(host, "YouTube")
+            repeat(12) { if (sid == null) { Thread.sleep(1000); sid = Dial.screenId(host) } }
+        }
+        val screen = sid ?: return false
+        val token = http.newCall(Request.Builder().url("https://www.youtube.com/api/lounge/pairing/get_lounge_token_batch")
+            .post(form("screen_ids" to screen)).build()).execute().use {
+            org.json.JSONObject(it.body!!.string()).getJSONArray("screens").getJSONObject(0).getString("loungeToken")
+        }
+        val dev = java.util.UUID.randomUUID().toString()
+        fun url(rid: Int, extra: String = "") = "$BIND?device=REMOTE_CONTROL&id=$dev&name=Philips&app=android-phone-13.14.55" +
+            "&mdx-version=3&pairing_type=cast&loungeIdToken=$token&VER=8&CVER=1&RID=$rid&zx=${System.nanoTime()}$extra"
+        val first = http.newCall(Request.Builder().url(url(1)).post(form("count" to "0")).build()).execute().use { it.body!!.string() }
+        val s = Regex("\\[\"c\",\"([^\"]+)\"").find(first)?.groupValues?.get(1) ?: return false
+        val g = Regex("\\[\"S\",\"([^\"]+)\"").find(first)?.groupValues?.get(1) ?: return false
+        Thread.sleep(1500)
+        return http.newCall(Request.Builder().url(url(2, "&SID=$s&gsessionid=$g")).post(form(
+            "count" to "1", "ofs" to "0",
+            "req0__sc" to "setPlaylist", "req0_videoId" to videoId, "req0_videoIds" to videoId,
+            "req0_currentTime" to "0", "req0_currentIndex" to "-1", "req0_listId" to "",
+            "req0_audioOnly" to "false", "req0_params" to "", "req0_playerParams" to "",
+            "req0_prioritizeMobileSenderPlaybackStateOnConnection" to "true",
+        )).build()).execute().use { it.isSuccessful }
     }
 }
 

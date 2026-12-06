@@ -16,6 +16,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -256,7 +259,7 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                             Pressable({
-                                act { if (!tv.ambiance()) Toast.makeText(ctx, "Vidéo indisponible", Toast.LENGTH_SHORT).show() }
+                                act { if (!tv.ambiance()) Toast.makeText(ctx, "Vidéo : " + (Dial.lastError ?: "échec"), Toast.LENGTH_LONG).show() }
                             }, Modifier.size(52.dp).neu(CircleShape, 10.dp), CircleShape, onLongClick = { showAmb = true }) {
                                 Image(painterResource(R.drawable.logo_moon), null, Modifier.size(26.dp))
                             }
@@ -643,28 +646,93 @@ private fun SheetBtn(text: String, modifier: Modifier, accent: Boolean = false, 
 
 @Composable
 private fun TimerSheet(active: Boolean, onPick: (Long) -> Unit, onCancel: () -> Unit) {
-    val ctx = LocalContext.current
-    Text("Éteindre la TV dans…", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-    Spacer(Modifier.height(18.dp))
-    val opts = listOf(15 to "15 min", 30 to "30 min", 45 to "45 min", 60 to "1 h", 90 to "1 h 30", 120 to "2 h")
-    opts.chunked(3).forEach { row ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            row.forEach { (m, l) -> SheetBtn(l, Modifier.weight(1f)) { onPick(System.currentTimeMillis() + m * 60_000L) } }
+    val view = LocalView.current
+    var atMode by remember { mutableStateOf(false) }
+    val cal = remember { java.util.Calendar.getInstance().apply { add(java.util.Calendar.MINUTE, 30) } }
+    var dh by remember { mutableIntStateOf(0) }
+    var dm by remember { mutableIntStateOf(30) }
+    var ah by remember { mutableIntStateOf(cal.get(java.util.Calendar.HOUR_OF_DAY)) }
+    var am by remember { mutableIntStateOf(cal.get(java.util.Calendar.MINUTE)) }
+
+    Row(Modifier.fillMaxWidth().height(40.dp).background(Color(0xFF141517), RoundedCornerShape(12.dp)).padding(3.dp)) {
+        listOf("Dans" to false, "À" to true).forEach { (l, v) ->
+            val sel = atMode == v
+            val bg by animateColorAsState(if (sel) Color(0xFF2E2F34) else Color.Transparent, label = "seg")
+            Box(Modifier.weight(1f).fillMaxHeight().background(bg, RoundedCornerShape(10.dp))
+                .pointerInput(v) { detectTapGestures { if (!sel) { atMode = v; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } } },
+                Alignment.Center) {
+                Text(l, color = if (sel) Ink else Color(0xFF8A8B90), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
-        Spacer(Modifier.height(12.dp))
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        SheetBtn("Heure précise…", Modifier.weight(1f)) {
-            val c = java.util.Calendar.getInstance()
-            android.app.TimePickerDialog(ctx, { _, h, mi ->
-                val t = java.util.Calendar.getInstance().apply {
-                    set(java.util.Calendar.HOUR_OF_DAY, h); set(java.util.Calendar.MINUTE, mi); set(java.util.Calendar.SECOND, 0)
-                    if (timeInMillis <= System.currentTimeMillis()) add(java.util.Calendar.DAY_OF_YEAR, 1)
+    Spacer(Modifier.height(12.dp))
+    Box(Modifier.fillMaxWidth().height(220.dp), Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(44.dp).background(Color.White.copy(alpha = .07f), RoundedCornerShape(12.dp)))
+        Crossfade(atMode, label = "wm") { at ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                if (!at) {
+                    Wheel(24, dh, { "$it" }, { dh = it }, Modifier.width(70.dp))
+                    Text("h", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(44.dp))
+                    Wheel(60, dm, { "$it" }, { dm = it }, Modifier.width(70.dp))
+                    Text("min", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(44.dp))
+                } else {
+                    Wheel(24, ah, { "%02d".format(it) }, { ah = it }, Modifier.width(80.dp))
+                    Text(":", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Wheel(60, am, { "%02d".format(it) }, { am = it }, Modifier.width(80.dp))
                 }
-                onPick(t.timeInMillis)
-            }, c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE), true).show()
+            }
         }
+    }
+    Spacer(Modifier.height(16.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (active) SheetBtn("Annuler", Modifier.weight(1f), color = Color(0xFFFF5A5A)) { onCancel() }
+        SheetBtn("Démarrer", Modifier.weight(1f), accent = true) {
+            val at = if (!atMode) {
+                if (dh == 0 && dm == 0) return@SheetBtn
+                System.currentTimeMillis() + (dh * 60L + dm) * 60_000L
+            } else java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, ah); set(java.util.Calendar.MINUTE, am); set(java.util.Calendar.SECOND, 0)
+                if (timeInMillis <= System.currentTimeMillis()) add(java.util.Calendar.DAY_OF_YEAR, 1)
+            }.timeInMillis
+            onPick(at)
+        }
+    }
+}
+
+@Composable
+private fun Wheel(n: Int, value: Int, label: (Int) -> String, onChange: (Int) -> Unit, modifier: Modifier) {
+    val itemH = 44.dp
+    val loops = 400
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = n * (loops / 2) + value)
+    val fling = rememberSnapFlingBehavior(state)
+    val view = LocalView.current
+    val itemPx = with(LocalDensity.current) { itemH.toPx() }
+    LaunchedEffect(state) {
+        snapshotFlow {
+            val info = state.layoutInfo
+            val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+            info.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2f - center) }?.index ?: 0
+        }.collect { idx -> onChange(idx % n); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+    }
+    LazyColumn(
+        modifier.height(itemH * 5), state = state, flingBehavior = fling,
+        contentPadding = PaddingValues(vertical = itemH * 2), horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        items(n * loops) { i ->
+            Box(Modifier.height(itemH).fillMaxWidth().graphicsLayer {
+                val info = state.layoutInfo
+                val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+                val it = info.visibleItemsInfo.firstOrNull { v -> v.index == i }
+                val d = if (it == null) 2.5f else ((it.offset + it.size / 2f - center) / itemPx)
+                val ad = abs(d).coerceAtMost(2.5f)
+                alpha = (1f - .32f * ad).coerceIn(.1f, 1f)
+                rotationX = -d * 22f
+                scaleX = 1f - .07f * ad; scaleY = scaleX
+                cameraDistance = 8f * density
+            }, contentAlignment = Alignment.Center) {
+                Text(label(i % n), color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+            }
+        }
     }
 }
 

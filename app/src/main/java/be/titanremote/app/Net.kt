@@ -22,6 +22,8 @@ object Dial {
         "AmazonInstantVideo" to null,
     )
 
+    var lastError: String? = null
+
     fun youtube(host: String, videoId: String): Boolean {
         val direct = try {
             val b = Request.Builder().url("http://$host:56789/apps/YouTube")
@@ -30,8 +32,13 @@ object Dial {
             http.newCall(b.build()).execute().use { it.isSuccessful }
         } catch (e: Exception) { false }
         if (direct) return true
-        return try { Lounge.play(host, videoId) } catch (e: Exception) { false }
+        lastError = try { Lounge.play(host, videoId) } catch (e: Exception) { "${e.javaClass.simpleName}: ${e.message}" }
+        return lastError == null
     }
+
+    fun rawApp(host: String): String = try {
+        http.newCall(Request.Builder().url("http://$host:56789/apps/YouTube").build()).execute().use { it.code.toString() + " " + it.body?.string().orEmpty() }
+    } catch (e: Exception) { e.toString() }
 
     fun screenId(host: String): String? = try {
         http.newCall(Request.Builder().url("http://$host:56789/apps/YouTube").build()).execute().use {
@@ -71,23 +78,23 @@ object Lounge {
 
     private fun form(vararg kv: Pair<String, String>) = okhttp3.FormBody.Builder().apply { kv.forEach { add(it.first, it.second) } }.build()
 
-    fun play(host: String, videoId: String): Boolean {
+    fun play(host: String, videoId: String): String? {
         var sid = Dial.screenId(host)
         if (sid == null) {
             Dial.launch(host, "YouTube")
             repeat(12) { if (sid == null) { Thread.sleep(1000); sid = Dial.screenId(host) } }
         }
-        val screen = sid ?: return false
-        val token = http.newCall(Request.Builder().url("https://www.youtube.com/api/lounge/pairing/get_lounge_token_batch")
-            .post(form("screen_ids" to screen)).build()).execute().use {
-            org.json.JSONObject(it.body!!.string()).getJSONArray("screens").getJSONObject(0).getString("loungeToken")
-        }
+        val screen = sid ?: return "étape 1 : pas de screenId (" + Dial.rawApp(host).take(200) + ")"
+        val tokRes = http.newCall(Request.Builder().url("https://www.youtube.com/api/lounge/pairing/get_lounge_token_batch")
+            .post(form("screen_ids" to screen)).build()).execute().use { it.code.toString() + " " + it.body!!.string() }
+        val token = Regex("\"loungeToken\"\\s*:\\s*\"([^\"]+)\"").find(tokRes)?.groupValues?.get(1)
+            ?: return "étape 2 : token (" + tokRes.take(150) + ")"
         val dev = java.util.UUID.randomUUID().toString()
         fun url(rid: Int, extra: String = "") = "$BIND?device=REMOTE_CONTROL&id=$dev&name=Philips&app=android-phone-13.14.55" +
             "&mdx-version=3&pairing_type=cast&loungeIdToken=$token&VER=8&CVER=1&RID=$rid&zx=${System.nanoTime()}$extra"
         val first = http.newCall(Request.Builder().url(url(1)).post(form("count" to "0")).build()).execute().use { it.body!!.string() }
-        val s = Regex("\\[\"c\",\"([^\"]+)\"").find(first)?.groupValues?.get(1) ?: return false
-        val g = Regex("\\[\"S\",\"([^\"]+)\"").find(first)?.groupValues?.get(1) ?: return false
+        val s = Regex("\\[\"c\",\"([^\"]+)\"").find(first)?.groupValues?.get(1) ?: return "étape 3 : bind (" + first.take(150) + ")"
+        val g = Regex("\\[\"S\",\"([^\"]+)\"").find(first)?.groupValues?.get(1) ?: return "étape 3b : gsession (" + first.take(150) + ")"
         Thread.sleep(1500)
         return http.newCall(Request.Builder().url(url(2, "&SID=$s&gsessionid=$g")).post(form(
             "count" to "1", "ofs" to "0",
@@ -95,7 +102,13 @@ object Lounge {
             "req0_currentTime" to "0", "req0_currentIndex" to "-1", "req0_listId" to "",
             "req0_audioOnly" to "false", "req0_params" to "", "req0_playerParams" to "",
             "req0_prioritizeMobileSenderPlaybackStateOnConnection" to "true",
-        )).build()).execute().use { it.isSuccessful }
+        )).build()).execute().use { if (!it.isSuccessful) return "étape 4 : play " + it.code + " " + it.body?.string()?.take(150) }
+        Thread.sleep(2500)
+        runCatching {
+            http.newCall(Request.Builder().url(url(3, "&SID=$s&gsessionid=$g")).post(form(
+                "count" to "1", "ofs" to "1", "req0__sc" to "play")).build()).execute().close()
+        }
+        return null
     }
 }
 

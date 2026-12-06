@@ -129,7 +129,15 @@ fun SetupScreen(store: Store, tv: Tv, onDone: () -> Unit) {
 fun RemoteScreen(store: Store, tv: Tv, onReset: () -> Unit) {
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    fun act(block: suspend () -> Unit) = scope.launch { block() }
+    var status by remember { mutableStateOf("Connexion…") }
+    fun act(block: suspend () -> Unit) = scope.launch {
+        try { block() } catch (e: Exception) {
+            Toast.makeText(ctx, "${e.javaClass.simpleName}: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+    LaunchedEffect(Unit) {
+        status = tv.connect()?.let { "Hors ligne — $it" } ?: "Connecté"
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
@@ -139,7 +147,12 @@ fun RemoteScreen(store: Store, tv: Tv, onReset: () -> Unit) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("TitanRemote", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Text(store.ip, fontSize = 12.sp, color = TextDim)
+                val dot = if (status == "Connecté") Color(0xFF34C759) else Color(0xFFFF9F0A)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(dot, CircleShape))
+                    Spacer(Modifier.width(6.dp))
+                    Text("${store.ip} · $status", fontSize = 12.sp, color = TextDim)
+                }
             }
             Pressable(onClick = { onReset() }, shape = CircleShape) {
                 Box(Modifier.size(42.dp).background(Card, CircleShape), Alignment.Center) {

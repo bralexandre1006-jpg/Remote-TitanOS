@@ -21,9 +21,10 @@ class Tv(private val store: Store) {
         }
     }
 
-    suspend fun ensureConnected(): Boolean = withContext(Dispatchers.IO) {
-        if (!store.paired || store.ip.isBlank()) return@withContext false
-        runCatching { mqtt(); true }.getOrDefault(false)
+    /** Tente la connexion MQTT authentifiée. Retourne null si OK, sinon le message d'erreur. */
+    suspend fun connect(): String? = withContext(Dispatchers.IO) {
+        if (!store.paired || store.ip.isBlank()) return@withContext "non appairé"
+        try { mqtt(); null } catch (e: Exception) { "${e.javaClass.simpleName}: ${e.message}" }
     }
 
     /** Appaire : affiche un code sur la TV, puis valide avec le PIN. Retourne le PIN flow en 2 temps. */
@@ -41,10 +42,10 @@ class Tv(private val store: Store) {
         }
     }
 
-    suspend fun key(code: Int) = withContext(Dispatchers.IO) { runCatching { mqtt().key(code) } }
+    suspend fun key(code: Int) = withContext(Dispatchers.IO) { mqtt().key(code) }
 
     suspend fun powerOff() = key(TitanClient.KEY_STANDBY)
-    suspend fun powerOn() = withContext(Dispatchers.IO) { runCatching { Wol.send(store.mac) } }
+    suspend fun powerOn() = withContext(Dispatchers.IO) { Wol.send(store.mac) }
     suspend fun volUp() = key(TitanClient.KEY_VOLUP)
     suspend fun volDown() = key(TitanClient.KEY_VOLDOWN)
     suspend fun mute() = key(TitanClient.KEY_MUTE)

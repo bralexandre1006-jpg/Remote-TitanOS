@@ -19,6 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -230,8 +232,9 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
                         onLongClick = onReset) {
                         Icon(Icons.Default.Home, null, tint = Ink, modifier = Modifier.size(38.dp))
                     }
-                    Rocker(onUp = { act { tv.chUp() } }, onDown = { act { tv.chDown() } }) {
-                        Text("CH", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Rocker(onUp = { sendKey(TitanClient.KEY_BACK) }, onDown = { sendKey(TitanClient.KEY_PLAYPAUSE) },
+                        top = Icons.AutoMirrored.Rounded.ArrowBack, bottom = Icons.Rounded.PlayArrow) {
+                        Box(Modifier.size(22.dp, 2.dp).background(Ink.copy(alpha = .18f), CircleShape))
                     }
                 }
             }
@@ -268,15 +271,17 @@ private fun AppPill(res: Int, h: Dp, modifier: Modifier, onLong: (() -> Unit)? =
 }
 
 @Composable
-private fun Rocker(onUp: () -> Unit, onDown: () -> Unit, mid: @Composable () -> Unit) {
+private fun Rocker(onUp: () -> Unit, onDown: () -> Unit,
+                   top: ImageVector = Icons.Rounded.Add, bottom: ImageVector = Icons.Rounded.Remove,
+                   mid: @Composable () -> Unit) {
     val shape = RoundedCornerShape(41.dp)
     Column(Modifier.size(82.dp, 150.dp).neu(shape).clip(shape), horizontalAlignment = Alignment.CenterHorizontally) {
         Pressable(onUp, Modifier.fillMaxWidth().weight(1f), RoundedCornerShape(0.dp), pressedScale = .8f) {
-            Icon(Icons.Rounded.Add, null, tint = Ink, modifier = Modifier.size(30.dp).offset(y = 2.dp))
+            Icon(top, null, tint = Ink, modifier = Modifier.size(30.dp).offset(y = 2.dp))
         }
         Box(Modifier.height(28.dp), Alignment.Center) { mid() }
         Pressable(onDown, Modifier.fillMaxWidth().weight(1f), RoundedCornerShape(0.dp), pressedScale = .8f) {
-            Icon(Icons.Rounded.Remove, null, tint = Ink, modifier = Modifier.size(30.dp).offset(y = (-2).dp))
+            Icon(bottom, null, tint = Ink, modifier = Modifier.size(30.dp).offset(y = (-2).dp))
         }
     }
 }

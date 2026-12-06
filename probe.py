@@ -252,6 +252,30 @@ class Titan:
         body = json.loads(body) if isinstance(body, str) else body
         return [e["app"] for e in body.get("collection", [])]
 
+    def apps_raw(self):
+        r = self.request("proxy", {
+            "endpoint": "/v1/me/user_apps", "method": "GET", "headers": {},
+            "query_params": {"page": "1", "per_page": "50"}, "authenticated": True, "api": "gaea"})
+        body = r["data"]["body"]
+        return json.loads(body) if isinstance(body, str) else body
+
+    def info(self, timeout=6):
+        """Lit le message retenu 'info' : liste les topics supportes par ce firmware."""
+        import threading as _t
+        ev = _t.Event()
+        box = []
+        self._waiters["info"] = (ev, box)
+        self.c.subscribe("info", qos=0)
+        ev.wait(timeout)
+        self._waiters.pop("info", None)
+        return box[0] if box else None
+
+    def try_topic(self, topic, payload):
+        try:
+            return self.request(topic, payload, timeout=6)
+        except Exception as e:
+            return f"<{e}>"
+
     def launch(self, app_code, url):
         return self.request("deeplink", {"app_code": app_code, "url": url})
 
@@ -345,6 +369,38 @@ def main():
         t = Titan.load(host).connect()
         app = next(a for a in t.installed_apps() if a.get("code") == code)
         print(t.launch(app["code"], app["url"]))
+        t.close()
+    elif "--info" in args:
+        t = Titan.load(host).connect()
+        print("== topics supportes (info) ==")
+        print(t.info())
+        t.close()
+    elif "--appsraw" in args:
+        t = Titan.load(host).connect()
+        data = t.apps_raw()
+        coll = data.get("collection", [])
+        print(f"== {len(coll)} apps, structure complete de la 1ere ==")
+        if coll:
+            print(json.dumps(coll[0], indent=2, ensure_ascii=False))
+        t.close()
+    elif "--trylaunch" in args:
+        code = args[args.index("--trylaunch") + 1]
+        t = Titan.load(host).connect()
+        app = next((a for a in t.installed_apps() if a.get("code") == code), {})
+        print("app:", json.dumps(app, ensure_ascii=False))
+        variants = [
+            ("deeplink", {"app_code": app.get("code"), "url": app.get("url")}),
+            ("deeplink_v2", {"app_code": app.get("code"), "url": app.get("url")}),
+            ("deeplink", {"app_id": app.get("id"), "url": app.get("url")}),
+            ("deeplink", {"app": app}),
+            ("deeplink", app),
+            ("launch", {"app_code": app.get("code"), "url": app.get("url")}),
+            ("app", {"app_code": app.get("code"), "url": app.get("url")}),
+        ]
+        for topic, payload in variants:
+            print(f"\n>> {topic}  {json.dumps(payload, ensure_ascii=False)[:90]}")
+            print("  <<", t.try_topic(topic, payload))
+            time.sleep(0.6)
         t.close()
     elif "--key" in args:
         name = args[args.index("--key") + 1]

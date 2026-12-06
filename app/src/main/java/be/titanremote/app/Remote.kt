@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -261,9 +262,7 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
             enter = slideInVertically(spring(.8f, 400f)) { it } + fadeIn(),
             exit = slideOutVertically(tween(180)) { it } + fadeOut()) {
             KeyboardBar(
-                onChar = { c -> act { tv.type(c) } },
-                onDelete = { act { tv.backspace() } },
-                onEnter = { act { tv.key(TitanClient.KEY_ENTER) } },
+                onSend = { str -> act { str.forEach { tv.type(it) } } },
                 onClose = { typing = false })
         }
     }
@@ -280,40 +279,45 @@ fun onHomeWifi(ctx: Context, tvIp: String): Boolean {
 }
 
 @Composable
-private fun KeyboardBar(onChar: (Char) -> Unit, onDelete: () -> Unit, onEnter: () -> Unit, onClose: () -> Unit) {
+private fun KeyboardBar(onSend: (String) -> Unit, onClose: () -> Unit) {
     var text by remember { mutableStateOf("") }
-    var sent by remember { mutableIntStateOf(0) }
     val fr = remember { FocusRequester() }
     val kb = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
     LaunchedEffect(Unit) { fr.requestFocus(); kb?.show() }
+    fun send() {
+        if (text.isEmpty()) return
+        onSend(text); text = ""
+        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+    }
     val shape = RoundedCornerShape(30.dp)
     Row(
         Modifier.fillMaxWidth().imePadding().padding(16.dp).height(60.dp).neu(shape, 18.dp)
-            .pointerInput(Unit) { detectTapGestures { fr.requestFocus() } }.padding(start = 22.dp, end = 8.dp),
+            .pointerInput(Unit) { detectTapGestures { fr.requestFocus() } }.padding(start = 8.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Default.Keyboard, null, tint = RedB, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(12.dp))
+        Pressable({ kb?.hide(); onClose() }, Modifier.size(44.dp), CircleShape) {
+            Icon(Icons.Default.Close, null, tint = Ink.copy(alpha = .7f), modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(6.dp))
         Box(Modifier.weight(1f)) {
-            if (text.isEmpty()) Text("Écris sur la TV…", color = Ink.copy(alpha = .35f), fontSize = 17.sp)
+            if (text.isEmpty()) Text("Écris puis envoie sur la TV", color = Ink.copy(alpha = .35f), fontSize = 16.sp)
             BasicTextField(
                 value = text,
-                onValueChange = { nv ->
-                    val common = text.commonPrefixWith(nv).length
-                    repeat(minOf(text.length - common, sent)) { onDelete(); sent-- }
-                    nv.substring(common).forEach { onChar(it); sent++ }
-                    text = nv
-                },
+                onValueChange = { text = it },
                 singleLine = true,
                 textStyle = TextStyle(color = Ink, fontSize = 17.sp),
                 cursorBrush = SolidColor(RedB),
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onEnter() }),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }),
                 modifier = Modifier.fillMaxWidth().focusRequester(fr)
             )
         }
-        Pressable({ kb?.hide(); onClose() }, Modifier.size(44.dp), CircleShape) {
-            Icon(Icons.Default.Close, null, tint = Ink.copy(alpha = .7f), modifier = Modifier.size(22.dp))
+        val on = text.isNotEmpty()
+        val sc by animateFloatAsState(if (on) 1f else .6f, spring(.5f, 500f), label = "sb")
+        Pressable({ send() }, Modifier.size(44.dp).graphicsLayer { scaleX = sc; scaleY = sc; alpha = if (on) 1f else .35f }
+            .background(Brush.radialGradient(listOf(RedA, RedB, RedC)), CircleShape), CircleShape) {
+            Icon(Icons.AutoMirrored.Rounded.Send, null, tint = Color.White, modifier = Modifier.size(20.dp))
         }
     }
 }

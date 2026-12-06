@@ -124,6 +124,12 @@ class TitanClient(private val host: String) {
     fun launchDeeplink(code: String, url: String): JSONObject =
         request("deeplink", """{"app_code":"$code","url":"$url"}""")
 
+    /** Aller-retour de test : renvoie la réponse brute (ou lève une exception). */
+    fun ping(): String {
+        val r = request("proxy", """{"endpoint":"/v1/me/user_apps","method":"GET","headers":{},"query_params":{"page":"1","per_page":"1"},"authenticated":true,"api":"gaea"}""", 6000)
+        return r.toString().take(120)
+    }
+
     companion object {
         const val KEY_HOME = 102
         const val KEY_OK = 352

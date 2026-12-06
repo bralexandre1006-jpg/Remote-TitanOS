@@ -44,6 +44,10 @@ class Tv(private val store: Store) {
 
     suspend fun key(code: Int) = withContext(Dispatchers.IO) { mqtt().key(code) }
 
+    suspend fun diag(): String = withContext(Dispatchers.IO) {
+        try { "OK reçu: " + mqtt().ping() } catch (e: Exception) { "ÉCHEC ${e.javaClass.simpleName}: ${e.message}" }
+    }
+
     suspend fun powerOff() = key(TitanClient.KEY_STANDBY)
     suspend fun powerOn() = withContext(Dispatchers.IO) { Wol.send(store.mac) }
     suspend fun volUp() = key(TitanClient.KEY_VOLUP)

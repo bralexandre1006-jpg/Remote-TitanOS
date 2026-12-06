@@ -148,7 +148,10 @@ fun RemoteScreen(store: Store, tv: Tv, onReset: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("TitanRemote", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 val dot = if (status == "Connecté") Color(0xFF34C759) else Color(0xFFFF9F0A)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.pointerInput(Unit) {
+                        detectTapGestures { act { status = tv.diag() } }
+                    }) {
                     Box(Modifier.size(8.dp).background(dot, CircleShape))
                     Spacer(Modifier.width(6.dp))
                     Text("${store.ip} · $status", fontSize = 12.sp, color = TextDim)

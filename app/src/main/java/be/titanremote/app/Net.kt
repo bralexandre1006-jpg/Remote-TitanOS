@@ -127,11 +127,11 @@ object Wol {
         val ports = listOf(9, 7)
         DatagramSocket().use { s ->
             s.broadcast = true
-            repeat(3) {
+            repeat(40) {
                 for (t in targets) for (p in ports) {
                     try { s.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName(t), p)) } catch (_: Exception) {}
                 }
-                Thread.sleep(120)
+                Thread.sleep(300)
             }
         }
     }

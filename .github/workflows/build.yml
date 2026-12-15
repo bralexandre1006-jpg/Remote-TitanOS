@@ -31,3 +31,29 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: TitanRemote 1.0.${{ github.run_number }}
           files: TitanRemote-1.0.${{ github.run_number }}.apk
+
+  desktop:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build exe
+        shell: bash
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          cd desktop
+          python port.py
+          gradle packageExe --no-daemon
+          mv build/compose/binaries/main/exe/*.exe "../Philips-1.0.${{ github.run_number }}-Setup.exe"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          files: Philips-1.0.${{ github.run_number }}-Setup.exe

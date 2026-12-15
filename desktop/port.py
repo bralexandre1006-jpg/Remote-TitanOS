@@ -68,6 +68,10 @@ s = must(s, '''        val cm = ctx.getSystemService(android.content.ClipboardMa
         val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()''',
          '''        val txt = runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard
             .getData(java.awt.datatransfer.DataFlavor.stringFlavor) as String }.getOrDefault("")''')
+s = must(s, 'val firstPx = 28.dp.toPx(); val nextPx = 150.dp.toPx()', 'val firstPx = 24.dp.toPx(); val nextPx = 100000f')
+s = must(s, 'now - lastStepAt > 800) { step(lastDir); lastStepAt = now - 550 }', 'now - lastStepAt > 1500) { step(lastDir); lastStepAt = now - 1200 }')
+s = must(s, '''    val pulse = rememberInfiniteTransition(label = "p")
+    val glow by pulse.animateFloat(.55f, 1f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "g")''', '    val glow = .8f')
 s = s.replace('import androidx.compose.ui.graphics.asImageBitmap', 'import androidx.compose.ui.graphics.toComposeImageBitmap')
 open(os.path.join(OUT, 'Remote.kt'), 'w').write(s)
 

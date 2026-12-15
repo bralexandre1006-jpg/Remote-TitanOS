@@ -23,10 +23,46 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.*
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
 
-fun main() = application {
-    val state = rememberWindowState(size = DpSize(360.dp, 780.dp), position = WindowPosition(Alignment.Center))
+private val prefs = java.util.prefs.Preferences.userRoot().node("be/titanremote/philips")
+private const val RATIO = 780f / 360f
+
+/** Certains runtimes Java ratent le fuseau Windows (UTC au lieu de Bruxelles) : on le corrige. */
+private fun fixTimeZone() {
+    if (!System.getProperty("os.name", "").startsWith("Windows")) return
+    runCatching {
+        val p = ProcessBuilder("powershell", "-NoProfile", "-Command", "(Get-TimeZone).Id; (Get-Date).ToString('zzz')")
+            .redirectErrorStream(true).start()
+        val lines = p.inputStream.bufferedReader().readLines().map { it.trim() }.filter { it.isNotEmpty() }
+        p.waitFor()
+        val off = lines.lastOrNull { Regex("^[+-]\\d\\d:\\d\\d$").matches(it) } ?: return
+        val ms = (if (off[0] == '-') -1 else 1) * (off.substring(1, 3).toInt() * 3_600_000 + off.substring(4, 6).toInt() * 60_000)
+        val now = System.currentTimeMillis()
+        if (java.util.TimeZone.getDefault().getOffset(now) == ms) return
+        val iana = mapOf(
+            "Romance Standard Time" to "Europe/Brussels", "W. Europe Standard Time" to "Europe/Berlin",
+            "GMT Standard Time" to "Europe/London", "Central Europe Standard Time" to "Europe/Budapest",
+            "Central European Standard Time" to "Europe/Warsaw", "E. Europe Standard Time" to "Europe/Chisinau",
+        )[lines.first()]
+        val tz = iana?.let { java.util.TimeZone.getTimeZone(it) }?.takeIf { it.getOffset(now) == ms }
+            ?: java.util.SimpleTimeZone(ms, "Local")
+        java.util.TimeZone.setDefault(tz)
+    }
+}
+
+fun main() {
+    Thread { fixTimeZone() }.start()
+    runApp()
+}
+
+private fun runApp() = application {
+    val w0 = prefs.getFloat("winW", 320f)
+    val state = rememberWindowState(size = DpSize(w0.dp, (w0 * RATIO).dp), position = WindowPosition(Alignment.Center))
     val store = remember { Store() }
     val tv = remember { Tv(store) }
     LaunchedEffect(Unit) { if (store.sleepAt > System.currentTimeMillis()) Sleep.arm(store.sleepAt) }
@@ -41,9 +77,14 @@ fun main() = application {
             WindowDraggableArea(Modifier.fillMaxWidth().height(34.dp)) { Box(Modifier.fillMaxSize()) }
             Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(48.dp, 5.dp)
                 .background(Color.White.copy(alpha = .14f), CircleShape))
-            Row(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 22.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WinBtn(Icons.Rounded.Remove) { state.isMinimized = true }
-                WinBtn(Icons.Rounded.Close) { tv.close(); exitApplication() }
+            Row(Modifier.align(Alignment.TopStart).padding(top = 14.dp, start = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MacDot(Color(0xFFFF5F57), Color(0xFFE0443E)) { tv.close(); exitApplication() }
+                MacDot(Color(0xFFFEBC2E), Color(0xFFDEA123)) { state.isMinimized = true }
+            }
+            ResizeGrip(Modifier.align(Alignment.BottomEnd)) { dx ->
+                val nw = (state.size.width.value + dx).coerceIn(220f, 460f)
+                state.size = DpSize(nw.dp, (nw * RATIO).dp)
+                prefs.putFloat("winW", nw)
             }
             ToastHost(Modifier.align(Alignment.BottomCenter))
         }
@@ -51,9 +92,25 @@ fun main() = application {
 }
 
 @Composable
-private fun WinBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    Pressable(onClick, Modifier.size(22.dp).background(Color.White.copy(alpha = .08f), CircleShape), CircleShape) {
-        Icon(icon, null, tint = Color.White.copy(alpha = .6f), modifier = Modifier.size(14.dp))
+private fun MacDot(fill: Color, rim: Color, onClick: () -> Unit) {
+    Pressable(onClick, Modifier.size(13.dp).background(fill, CircleShape).border(.5.dp, rim, CircleShape), CircleShape,
+        pressedScale = .8f) {}
+}
+
+@Composable
+private fun ResizeGrip(modifier: Modifier, onDrag: (Float) -> Unit) {
+    val d = androidx.compose.ui.platform.LocalDensity.current.density
+    Box(modifier.padding(end = 14.dp, bottom = 14.dp).size(26.dp)
+        .pointerHoverIcon(PointerIcon(java.awt.Cursor(java.awt.Cursor.SE_RESIZE_CURSOR)))
+        .pointerInput(Unit) { detectDragGestures { ch, drag -> ch.consume(); onDrag((drag.x + drag.y) / 2f / d) } }) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val c = Color.White.copy(alpha = .18f)
+            for (k in 1..3) {
+                val o = size.width * k / 4f
+                drawLine(c, androidx.compose.ui.geometry.Offset(size.width - o, size.height - 3f),
+                    androidx.compose.ui.geometry.Offset(size.width - 3f, size.height - o), 1.5f * density)
+            }
+        }
     }
 }
 

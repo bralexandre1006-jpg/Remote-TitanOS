@@ -79,7 +79,13 @@ class Tv(private val store: Store) {
         try { "OK reçu: " + withMqtt { it.ping() } } catch (e: Exception) { "ÉCHEC ${e.javaClass.simpleName}: ${e.message}" }
     }
 
-    suspend fun powerOff() = key(TitanClient.KEY_STANDBY)
+    /** La TV peut encore démarrer son serveur : on réessaie quelques secondes. */
+    suspend fun powerOff() {
+        repeat(5) { i ->
+            try { key(TitanClient.KEY_STANDBY); return } catch (e: Exception) { if (i == 4) throw e }
+            kotlinx.coroutines.delay(1500)
+        }
+    }
     suspend fun powerOn() = withContext(Dispatchers.IO) { Wol.send(store.mac, store.ip) }
     suspend fun volUp() = key(TitanClient.KEY_VOLUP)
     suspend fun volDown() = key(TitanClient.KEY_VOLDOWN)

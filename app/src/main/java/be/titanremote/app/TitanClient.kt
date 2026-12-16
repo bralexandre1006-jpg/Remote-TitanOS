@@ -69,6 +69,7 @@ class TitanClient(private val host: String) {
                 waiters.remove(topic)?.complete(String(message.payload))
             }
         })
+        c.timeToWait = 2000
         c.connect(opts)
         client = c
     }
@@ -99,7 +100,14 @@ class TitanClient(private val host: String) {
     }
 
     private fun publish(topic: String, payload: String) {
-        client?.publish(topic, MqttMessage(payload.toByteArray()).apply { qos = 0 })
+        val c = client ?: throw IllegalStateException("non connecté")
+        if (!qos1) { c.publish(topic, MqttMessage(payload.toByteArray()).apply { qos = 0 }); return }
+        try { c.publish(topic, MqttMessage(payload.toByteArray()).apply { qos = 1 }) }
+        catch (e: MqttException) {
+            if (e.reasonCode == 32000 || !c.isConnected) throw e
+            qos1 = false
+            c.publish(topic, MqttMessage(payload.toByteArray()).apply { qos = 0 })
+        }
     }
 
     // ------------------------------------------------------------ pairing
@@ -141,6 +149,8 @@ class TitanClient(private val host: String) {
     companion object {
         /** Identifiant distinct par appareil : téléphone, logiciel PC et widget ne s'éjectent plus. */
         @Volatile var idSuffix = ""
+        /** Accusé de réception (QoS 1) : une commande perdue est détectée et renvoyée. */
+        @Volatile private var qos1 = true
         @Volatile private var suffixRefused = false
         const val KEY_HOME = 102
         const val KEY_OK = 352

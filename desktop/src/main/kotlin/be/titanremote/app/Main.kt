@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.*
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -74,7 +75,16 @@ private fun runApp() = application {
         Box(Modifier.fillMaxSize().padding(2.dp).clip(shape).background(Color.Black)
             .border(1.dp, Color.White.copy(alpha = .08f), shape)) {
             App(store, tv)
-            WindowDraggableArea(Modifier.fillMaxWidth().height(34.dp)) { Box(Modifier.fillMaxSize()) }
+            WindowDraggableArea(Modifier.fillMaxWidth().height(34.dp)) {
+                Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                    detectTapGestures(onDoubleTap = {
+                        val cur = state.size.width.value
+                        val nw = if (cur > 200f) 160f else prefs.getFloat("bigW", 320f)
+                        if (cur > 200f) prefs.putFloat("bigW", cur)
+                        state.size = DpSize(nw.dp, (nw * RATIO).dp); prefs.putFloat("winW", nw)
+                    })
+                })
+            }
             Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(48.dp, 5.dp)
                 .background(Color.White.copy(alpha = .14f), CircleShape))
             val k = state.size.width.value / 320f
@@ -84,7 +94,7 @@ private fun runApp() = application {
                 MacDot((13 * k).dp, Color(0xFFFF5F57), Color(0xFFE0443E)) { tv.close(); exitApplication() }
             }
             ResizeGrip(Modifier.align(Alignment.BottomEnd)) { dx ->
-                val nw = (state.size.width.value + dx).coerceIn(220f, 460f)
+                val nw = (state.size.width.value + dx).coerceIn(140f, 460f)
                 state.size = DpSize(nw.dp, (nw * RATIO).dp)
                 prefs.putFloat("winW", nw)
             }

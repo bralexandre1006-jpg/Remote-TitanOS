@@ -34,7 +34,11 @@ class Tv(private val store: Store) {
     private fun mqtt(): TitanClient = client?.takeIf { it.connected } ?: freshClient()
 
     /** À appeler en fond régulièrement : garde la connexion chaude pour des appuis instantanés. */
+    /** Mode passif : ne garde pas de connexion ouverte en fond (widget PC quand l'app principale tourne). */
+    @Volatile var passive = false
+
     suspend fun keepWarm() = withContext(mq) {
+        if (passive) return@withContext
         runCatching { if (client?.connected != true) freshClient() }
     }
 

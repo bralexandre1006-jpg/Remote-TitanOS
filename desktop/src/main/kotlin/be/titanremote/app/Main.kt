@@ -56,69 +56,165 @@ private fun fixTimeZone() {
     }
 }
 
-/** Lance l'app en mode widget à l'ouverture de session Windows. */
+private val isWindows = System.getProperty("os.name", "").startsWith("Windows")
+private const val MAIN_PORT = 47830
+private const val WIDGET_PORT = 47831
+
+private fun exePath(): String? = ProcessHandle.current().info().command().orElse(null)
+
+/** Le widget se relance tout seul à l'ouverture de session Windows. */
 private fun setAutostart(on: Boolean) {
-    if (!System.getProperty("os.name", "").startsWith("Windows")) return
-    val exe = ProcessHandle.current().info().command().orElse(null) ?: return
+    if (!isWindows) return
+    val exe = exePath() ?: return
     val key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
-    val cmd = if (on) listOf("reg", "add", key, "/v", "PhilipsRemote", "/t", "REG_SZ", "/d", "\"$exe\" --widget", "/f")
-              else listOf("reg", "delete", key, "/v", "PhilipsRemote", "/f")
+    val cmd = if (on) listOf("reg", "add", key, "/v", "PhilipsRemoteWidget", "/t", "REG_SZ", "/d", "\"$exe\" --widget", "/f")
+              else listOf("reg", "delete", key, "/v", "PhilipsRemoteWidget", "/f")
     runCatching { ProcessBuilder(cmd).redirectErrorStream(true).start().waitFor() }
 }
 
-fun main() {
-    Thread { fixTimeZone() }.start()
-    runApp()
+private fun portBusy(port: Int) = runCatching { java.net.Socket("127.0.0.1", port).use { true } }.getOrDefault(false)
+
+private fun startWidgetProcess() {
+    val exe = exePath() ?: return
+    runCatching { ProcessBuilder(exe, "--widget").start() }
 }
 
-private fun runApp() = application {
-    var widget by remember { mutableStateOf(prefs.getBoolean("widget", false)) }
-    fun w() = if (widget) prefs.getFloat("widgetW", 160f) else prefs.getFloat("winW", 320f)
-    val px = prefs.getFloat("posX", Float.NaN); val py = prefs.getFloat("posY", Float.NaN)
-    val state = rememberWindowState(size = DpSize(w().dp, (w() * RATIO).dp),
-        position = if (px.isNaN()) WindowPosition(Alignment.Center) else WindowPosition(px.dp, py.dp))
-    LaunchedEffect(Unit) {
-        snapshotFlow { state.position }.collect { p ->
-            if (p is WindowPosition.Absolute) { prefs.putFloat("posX", p.x.value); prefs.putFloat("posY", p.y.value) }
+fun main(args: Array<String>) {
+    Thread { fixTimeZone() }.start()
+    if ("--widget" in args) runWidget() else runApp()
+}
+
+/* ------------------------------------------------------------------ APP PRINCIPALE */
+private fun runApp() {
+    val guard = runCatching { java.net.ServerSocket(MAIN_PORT, 5, java.net.InetAddress.getLoopbackAddress()) }.getOrNull()
+    Thread { while (guard != null) runCatching { guard.accept().close() } }.apply { isDaemon = true }.start()
+    application {
+        val w0 = prefs.getFloat("winW", 320f)
+        val state = rememberWindowState(size = DpSize(w0.dp, (w0 * RATIO).dp), position = WindowPosition(Alignment.Center))
+        val store = remember { Store() }
+        val tv = remember { Tv(store) }
+        var panel by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { if (store.sleepAt > System.currentTimeMillis()) Sleep.arm(store.sleepAt) }
+        Window(
+            onCloseRequest = { tv.close(); exitApplication() }, state = state, title = "Philips",
+            undecorated = true, transparent = true, resizable = false, icon = painterResource("icon.png")
+        ) {
+            val k = state.size.width.value / 320f
+            val shape = RoundedCornerShape((46 * k).dp)
+            Box(Modifier.fillMaxSize().padding(2.dp).clip(shape).background(Color.Black)
+                .border(1.dp, Color.White.copy(alpha = .08f), shape)) {
+                App(store, tv)
+                WindowDraggableArea(Modifier.fillMaxWidth().height((34 * k).dp)) { Box(Modifier.fillMaxSize()) }
+                Box(Modifier.align(Alignment.TopCenter).padding(top = (10 * k).dp).size((48 * k).dp, (5 * k).dp)
+                    .background(Color.White.copy(alpha = .14f), CircleShape))
+                Row(Modifier.align(Alignment.TopEnd).padding(top = (14 * k).dp, end = (26 * k).dp),
+                    horizontalArrangement = Arrangement.spacedBy((8 * k).dp)) {
+                    MacDot((13 * k).dp, Color(0xFF28C840), Color(0xFF1AAB29)) { panel = !panel }
+                    MacDot((13 * k).dp, Color(0xFFFEBC2E), Color(0xFFDEA123)) { state.isMinimized = true }
+                    MacDot((13 * k).dp, Color(0xFFFF5F57), Color(0xFFE0443E)) { tv.close(); exitApplication() }
+                }
+                ResizeGrip(Modifier.align(Alignment.BottomEnd)) { dx ->
+                    val nw = (state.size.width.value + dx).coerceIn(220f, 460f)
+                    state.size = DpSize(nw.dp, (nw * RATIO).dp)
+                    prefs.putFloat("winW", nw)
+                }
+                WidgetPanel(panel, k, Modifier.align(Alignment.TopCenter)) { panel = false }
+                ToastHost(Modifier.align(Alignment.BottomCenter))
+            }
         }
     }
-    fun setWidget(on: Boolean) {
-        widget = on; prefs.putBoolean("widget", on)
-        state.size = DpSize(w().dp, (w() * RATIO).dp)
-        Thread { setAutostart(on) }.start()
-    }
-    val store = remember { Store() }
-    val tv = remember { Tv(store) }
-    LaunchedEffect(Unit) { if (store.sleepAt > System.currentTimeMillis()) Sleep.arm(store.sleepAt) }
-    Window(
-        onCloseRequest = { tv.close(); exitApplication() }, state = state, title = "Philips",
-        undecorated = true, transparent = true, resizable = false, icon = painterResource("icon.png")
-    ) {
-        val k = state.size.width.value / 320f
-        val shape = RoundedCornerShape((46 * k).dp)
-        Box(Modifier.fillMaxSize().padding(2.dp).clip(shape).background(Color.Black)
-            .border(1.dp, Color.White.copy(alpha = .08f), shape)) {
-            App(store, tv)
-            WindowDraggableArea(Modifier.fillMaxWidth().height((34 * k).dp)) {
-                Box(Modifier.fillMaxSize().pointerInput(widget) {
-                    detectTapGestures(onDoubleTap = { if (widget) setWidget(false) })
-                })
+}
+
+@Composable
+private fun WidgetPanel(visible: Boolean, k: Float, modifier: Modifier, onClose: () -> Unit) {
+    var on by remember { mutableStateOf(prefs.getBoolean("widgetOn", false)) }
+    var lock by remember { mutableStateOf(prefs.getBoolean("widgetLock", false)) }
+    AnimatedVisibility(visible, modifier.padding(top = (40 * k).dp, start = (18 * k).dp, end = (18 * k).dp),
+        enter = fadeIn() + scaleIn(initialScale = .9f), exit = fadeOut() + scaleOut(targetScale = .9f)) {
+        val shape = RoundedCornerShape((22 * k).dp)
+        Column(Modifier.fillMaxWidth().neu(shape, 20.dp).padding((16 * k).dp),
+            verticalArrangement = Arrangement.spacedBy((12 * k).dp)) {
+            Text("Widget de bureau", color = Color(0xFFF2F2F4), fontSize = (17 * k).sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold)
+            ToggleRow("Afficher sur le bureau", on, k) {
+                on = it; prefs.putBoolean("widgetOn", it); prefs.flush()
+                Thread { setAutostart(it); if (it && !portBusy(WIDGET_PORT)) startWidgetProcess() }.start()
             }
-            Box(Modifier.align(Alignment.TopCenter).padding(top = (10 * k).dp).size((48 * k).dp, (5 * k).dp)
-                .background(Color.White.copy(alpha = .14f), CircleShape))
-            if (!widget) Row(Modifier.align(Alignment.TopEnd).padding(top = (14 * k).dp, end = (26 * k).dp),
-                horizontalArrangement = Arrangement.spacedBy((8 * k).dp)) {
-                MacDot((13 * k).dp, Color(0xFF28C840), Color(0xFF1AAB29)) { setWidget(true) }
-                MacDot((13 * k).dp, Color(0xFFFEBC2E), Color(0xFFDEA123)) { state.isMinimized = true }
-                MacDot((13 * k).dp, Color(0xFFFF5F57), Color(0xFFE0443E)) { tv.close(); exitApplication() }
+            ToggleRow("Verrouiller la position", lock, k) { lock = it; prefs.putBoolean("widgetLock", it); prefs.flush() }
+            Text("Le widget reste sur le bureau même app fermée et se relance au démarrage du PC.",
+                color = Color(0xFF8A8B90), fontSize = (12 * k).sp)
+            Pressable(onClose, Modifier.align(Alignment.End), RoundedCornerShape(10.dp)) {
+                Text("OK", color = Color(0xFFFF4D4D), fontSize = (15 * k).sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
             }
-            ResizeGrip(Modifier.align(Alignment.BottomEnd)) { dx ->
-                val nw = (state.size.width.value + dx).coerceIn(140f, 460f)
-                state.size = DpSize(nw.dp, (nw * RATIO).dp)
-                prefs.putFloat(if (widget) "widgetW" else "winW", nw)
-            }
-            ToastHost(Modifier.align(Alignment.BottomCenter))
         }
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, value: Boolean, k: Float, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Color(0xFFF2F2F4), fontSize = (14 * k).sp, modifier = Modifier.weight(1f))
+        val bg by animateColorAsState(if (value) Color(0xFFE50914) else Color(0xFF3A3B40), label = "tg")
+        val x by animateDpAsState(if (value) (20 * k).dp else 0.dp, spring(.6f, 500f), label = "tx")
+        Box(Modifier.size((46 * k).dp, (26 * k).dp).clip(CircleShape).background(bg)
+            .pointerInput(value) { detectTapGestures { onChange(!value) } }.padding((3 * k).dp)) {
+            Box(Modifier.offset(x = x).size((20 * k).dp).background(Color.White, CircleShape))
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ WIDGET (process séparé) */
+private fun runWidget() {
+    val guard = runCatching { java.net.ServerSocket(WIDGET_PORT, 5, java.net.InetAddress.getLoopbackAddress()) }.getOrNull() ?: return
+    Thread { while (true) runCatching { guard.accept().close() } }.apply { isDaemon = true }.start()
+    if (!prefs.getBoolean("widgetOn", false)) return
+    javax.swing.SwingUtilities.invokeLater {
+        val store = Store()
+        val tv = Tv(store)
+        val win = androidx.compose.ui.awt.ComposeWindow()
+        win.type = java.awt.Window.Type.UTILITY
+        win.isUndecorated = true
+        win.isTransparent = true
+        win.title = "Philips widget"
+        val ww = prefs.getFloat("widgetW", 170f)
+        win.setSize(ww.toInt(), (ww * RATIO).toInt())
+        val wState = mutableFloatStateOf(ww)
+        val scr = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        win.setLocation(prefs.getInt("wX", scr.x + scr.width - ww.toInt() - 40), prefs.getInt("wY", scr.y + 60))
+        win.addComponentListener(object : java.awt.event.ComponentAdapter() {
+            override fun componentMoved(e: java.awt.event.ComponentEvent) { prefs.putInt("wX", win.x); prefs.putInt("wY", win.y) }
+        })
+        win.setContent {
+            var locked by remember { mutableStateOf(prefs.getBoolean("widgetLock", false)) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    runCatching { prefs.sync() }
+                    if (!prefs.getBoolean("widgetOn", false)) { tv.close(); kotlin.system.exitProcess(0) }
+                    locked = prefs.getBoolean("widgetLock", false)
+                    val mainOpen = portBusy(MAIN_PORT)
+                    if (mainOpen && !tv.passive) { tv.passive = true; tv.close() } else if (!mainOpen) tv.passive = false
+                    delay(1500)
+                }
+            }
+            val k = wState.value / 320f
+            val shape = RoundedCornerShape((46 * k).dp)
+            Box(Modifier.fillMaxSize().padding(2.dp).clip(shape).background(Color.Black)
+                .border(1.dp, Color.White.copy(alpha = .08f), shape)) {
+                App(store, tv)
+                if (!locked) {
+                    WindowDraggableArea(Modifier.fillMaxWidth().height((34 * k).dp)) { Box(Modifier.fillMaxSize()) }
+                    Box(Modifier.align(Alignment.TopCenter).padding(top = (10 * k).dp).size((48 * k).dp, (5 * k).dp)
+                        .background(Color.White.copy(alpha = .14f), CircleShape))
+                    ResizeGrip(Modifier.align(Alignment.BottomEnd)) { dx ->
+                        val nw = (wState.value + dx).coerceIn(140f, 460f)
+                        win.setSize(nw.toInt(), (nw * RATIO).toInt())
+                        wState.value = nw; prefs.putFloat("widgetW", nw)
+                    }
+                }
+                ToastHost(Modifier.align(Alignment.BottomCenter))
+            }
+        }
+        win.isVisible = true
     }
 }
 

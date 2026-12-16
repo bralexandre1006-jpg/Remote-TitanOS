@@ -115,9 +115,8 @@ private fun runApp() {
         ) {
             val k = state.size.width.value / 320f
             val shape = RoundedCornerShape((46 * k).dp)
-            LaunchedEffect(state.size) { window.background = java.awt.Color.BLACK; roundWindow(window, 46 * k + 2) }
-            Box(Modifier.fillMaxSize().padding(2.dp).clip(shape).background(Color.Black)
-                .border(1.dp, Color.White.copy(alpha = .08f), shape)) {
+            LaunchedEffect(state.size) { window.background = java.awt.Color.BLACK; roundWindow(window, 46 * k) }
+            Box(Modifier.fillMaxSize().background(Color.Black).clip(shape).background(Color.Black)) {
                 App(store, tv)
                 WindowDraggableArea(Modifier.fillMaxWidth().height((34 * k).dp)) { Box(Modifier.fillMaxSize()) }
                 Box(Modifier.align(Alignment.TopCenter).padding(top = (10 * k).dp).size((48 * k).dp, (5 * k).dp)
@@ -191,7 +190,7 @@ private fun runWidget() {
         win.isUndecorated = true
         win.background = java.awt.Color.BLACK
         win.addComponentListener(object : java.awt.event.ComponentAdapter() {
-            override fun componentResized(e: java.awt.event.ComponentEvent) { roundWindow(win, 30f * win.width / 372f + 2) }
+            override fun componentResized(e: java.awt.event.ComponentEvent) { roundWindow(win, 30f * win.width / 372f) }
         })
         win.title = "Philips widget"
         val ww = prefs.getFloat("widgetW2", 320f)
@@ -216,8 +215,7 @@ private fun runWidget() {
             }
             val k = wState.value / 372f
             val shape = RoundedCornerShape((30 * k).dp)
-            Box(Modifier.fillMaxSize().padding(2.dp).clip(shape).background(Color.Black)
-                .border(1.dp, Color.White.copy(alpha = .08f), shape)) {
+            Box(Modifier.fillMaxSize().background(Color.Black).clip(shape).background(Color.Black)) {
                 val d = androidx.compose.ui.platform.LocalDensity.current
                 CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * k, d.fontScale)) {
                     WidgetRemote(store, tv)
@@ -236,7 +234,7 @@ private fun runWidget() {
             }
         }
         win.isVisible = true
-        roundWindow(win, 30f * win.width / 372f + 2)
+        roundWindow(win, 30f * win.width / 372f)
     }
 }
 

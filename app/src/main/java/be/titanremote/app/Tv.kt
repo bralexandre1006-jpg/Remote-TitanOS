@@ -43,9 +43,13 @@ class Tv(private val store: Store) {
     }
 
     /** Exécute une action MQTT ; si ça échoue, rouvre et réessaie une fois. */
-    private suspend fun <T> withMqtt(block: (TitanClient) -> T): T = withContext(mq) {
+    private suspend fun <T> withMqtt(block: (TitanClient) -> T): T {
+      val t0 = System.currentTimeMillis()
+      return withContext(mq) {
+        if (System.currentTimeMillis() - t0 > 2000) throw IllegalStateException("commande périmée")
         try { block(mqtt()) }
         catch (e: Exception) { block(freshClient()) }
+      }
     }
 
     /** Tente la connexion MQTT authentifiée. Retourne null si OK, sinon le message d'erreur. */

@@ -40,7 +40,8 @@ private val WRed = Color(0xFFD10F17)
 @Composable
 fun WidgetRemote(store: Store, tv: Tv) {
     val scope = rememberCoroutineScope()
-    fun act(block: suspend () -> Unit) = scope.launch { runCatching { block() } }
+    var lastUse by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    fun act(block: suspend () -> Unit) { lastUse = System.currentTimeMillis(); scope.launch { runCatching { block() } } }
     var on by remember { mutableStateOf(true) }
     var lockUntil by remember { mutableLongStateOf(0L) }
     var wifiOk by remember { mutableStateOf(true) }
@@ -48,8 +49,10 @@ fun WidgetRemote(store: Store, tv: Tv) {
         tv.connect()
         while (true) {
             wifiOk = onHomeWifi(Context, store.ip)
-            if (System.currentTimeMillis() > lockUntil) on = tv.isOn || tv.passive
-            delay(3000); tv.keepWarm()
+            val active = System.currentTimeMillis() - lastUse < 60_000
+            if (active && System.currentTimeMillis() > lockUntil && !tv.passive) on = tv.isOn
+            delay(3000)
+            if (active) tv.keepWarm() else if (tv.isOn) tv.close()
         }
     }
     val youtube = DEFAULT_APPS.first { it.code == "youtube" }

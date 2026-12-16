@@ -157,7 +157,8 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
     DisposableEffect(owner) {
         var stoppedAt = 0L
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) stoppedAt = System.currentTimeMillis()
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) { stoppedAt = System.currentTimeMillis(); tv.passive = true; Thread { tv.close() }.start() }
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_START) tv.passive = false
             if (e == androidx.lifecycle.Lifecycle.Event.ON_START && stoppedAt > 0 &&
                 System.currentTimeMillis() - stoppedAt > 1_500) { tv.reset(); epoch++ }
         }

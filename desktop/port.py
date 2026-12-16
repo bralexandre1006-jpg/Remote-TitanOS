@@ -76,6 +76,8 @@ s = must(s, 'private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit, onBack
          'internal fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit, onBack: () -> Unit, onPlayPause: () -> Unit,\n                       modifier: Modifier = Modifier.fillMaxWidth().height(300.dp)) {')
 s = must(s, '        Modifier.fillMaxWidth().height(300.dp)\n            .graphicsLayer { scaleX = press', '        modifier\n            .graphicsLayer { scaleX = press')
 s = must(s, 'private fun PowerButton(', 'internal fun PowerButton(')
+s = must(s, 'while (true) { wifiOk = onHomeWifi(ctx, store.ip); delay(2000) }',
+         'while (true) { wifiOk = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { onHomeWifi(ctx, store.ip) }; delay(2000) }')
 s = s.replace('import androidx.compose.ui.graphics.asImageBitmap', 'import androidx.compose.ui.graphics.toComposeImageBitmap')
 open(os.path.join(OUT, 'Remote.kt'), 'w').write(s)
 

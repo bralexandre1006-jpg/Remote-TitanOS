@@ -30,6 +30,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -47,7 +49,7 @@ fun WidgetRemote(store: Store, tv: Tv) {
     var wifiOk by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         tv.connect()
-        while (true) {
+        while (true) withContext(Dispatchers.IO) {
             wifiOk = onHomeWifi(Context, store.ip)
             val active = System.currentTimeMillis() - lastUse < 60_000
             if (active && System.currentTimeMillis() > lockUntil && !tv.passive) on = tv.isOn

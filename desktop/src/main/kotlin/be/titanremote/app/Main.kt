@@ -29,6 +29,8 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val prefs = java.util.prefs.Preferences.userRoot().node("be/titanremote/philips")
 private const val RATIO = 780f / 360f
@@ -73,7 +75,9 @@ private fun setAutostart(on: Boolean) {
     runCatching { ProcessBuilder(cmd).redirectErrorStream(true).start().waitFor() }
 }
 
-private fun portBusy(port: Int) = runCatching { java.net.Socket("127.0.0.1", port).use { true } }.getOrDefault(false)
+private fun portBusy(port: Int) = runCatching {
+    java.net.Socket().use { it.connect(java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port), 150); true }
+}.getOrDefault(false)
 
 private fun startWidgetProcess() {
     val exe = exePath() ?: return
@@ -192,7 +196,7 @@ private fun runWidget() {
         win.setContent {
             var locked by remember { mutableStateOf(prefs.getBoolean("widgetLock", false)) }
             LaunchedEffect(Unit) {
-                while (true) {
+                while (true) withContext(Dispatchers.IO) {
                     runCatching { prefs.sync() }
                     if (!prefs.getBoolean("widgetOn", false)) { tv.close(); kotlin.system.exitProcess(0) }
                     locked = prefs.getBoolean("widgetLock", false)

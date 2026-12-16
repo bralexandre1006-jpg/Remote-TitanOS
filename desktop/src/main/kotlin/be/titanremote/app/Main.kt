@@ -75,6 +75,11 @@ private fun setAutostart(on: Boolean) {
     runCatching { ProcessBuilder(cmd).redirectErrorStream(true).start().waitFor() }
 }
 
+/** Coins arrondis sans fenêtre transparente (beaucoup plus léger sous Windows). */
+private fun roundWindow(w: java.awt.Window, r: Float) {
+    runCatching { w.shape = java.awt.geom.RoundRectangle2D.Double(0.0, 0.0, w.width.toDouble(), w.height.toDouble(), r * 2.0, r * 2.0) }
+}
+
 private fun portBusy(port: Int) = runCatching {
     java.net.Socket().use { it.connect(java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port), 150); true }
 }.getOrDefault(false)
@@ -105,11 +110,12 @@ private fun runApp() {
         var panel by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { if (store.sleepAt > System.currentTimeMillis()) Sleep.arm(store.sleepAt) }
         Window(
-            onCloseRequest = { tv.close(); exitApplication() }, state = state, title = "Philips",
-            undecorated = true, transparent = true, resizable = false, icon = painterResource("icon.png")
+            onCloseRequest = { exitApplication() }, state = state, title = "Philips",
+            undecorated = true, transparent = false, resizable = false, icon = painterResource("icon.png")
         ) {
             val k = state.size.width.value / 320f
             val shape = RoundedCornerShape((46 * k).dp)
+            LaunchedEffect(state.size) { window.background = java.awt.Color.BLACK; roundWindow(window, 46 * k + 2) }
             Box(Modifier.fillMaxSize().padding(2.dp).clip(shape).background(Color.Black)
                 .border(1.dp, Color.White.copy(alpha = .08f), shape)) {
                 App(store, tv)
@@ -120,7 +126,7 @@ private fun runApp() {
                     horizontalArrangement = Arrangement.spacedBy((8 * k).dp)) {
                     MacDot((13 * k).dp, Color(0xFF28C840), Color(0xFF1AAB29)) { panel = !panel }
                     MacDot((13 * k).dp, Color(0xFFFEBC2E), Color(0xFFDEA123)) { state.isMinimized = true }
-                    MacDot((13 * k).dp, Color(0xFFFF5F57), Color(0xFFE0443E)) { tv.close(); exitApplication() }
+                    MacDot((13 * k).dp, Color(0xFFFF5F57), Color(0xFFE0443E)) { exitApplication() }
                 }
                 ResizeGrip(Modifier.align(Alignment.BottomEnd)) { dx ->
                     val nw = (state.size.width.value + dx).coerceIn(220f, 460f)
@@ -183,7 +189,10 @@ private fun runWidget() {
         val win = androidx.compose.ui.awt.ComposeWindow()
         win.type = java.awt.Window.Type.UTILITY
         win.isUndecorated = true
-        win.isTransparent = true
+        win.background = java.awt.Color.BLACK
+        win.addComponentListener(object : java.awt.event.ComponentAdapter() {
+            override fun componentResized(e: java.awt.event.ComponentEvent) { roundWindow(win, 30f * win.width / 372f + 2) }
+        })
         win.title = "Philips widget"
         val ww = prefs.getFloat("widgetW2", 320f)
         win.setSize(ww.toInt(), (ww * WRATIO).toInt())
@@ -227,6 +236,7 @@ private fun runWidget() {
             }
         }
         win.isVisible = true
+        roundWindow(win, 30f * win.width / 372f + 2)
     }
 }
 

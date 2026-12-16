@@ -82,6 +82,10 @@ private fun startWidgetProcess() {
 
 fun main(args: Array<String>) {
     Thread { fixTimeZone() }.start()
+    if (prefs.getBoolean("widgetOn", false)) Thread {
+        setAutostart(true)
+        if ("--widget" !in args && !portBusy(WIDGET_PORT)) startWidgetProcess()
+    }.start()
     if ("--widget" in args) runWidget() else runApp()
 }
 

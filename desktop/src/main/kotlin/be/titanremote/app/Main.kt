@@ -90,6 +90,7 @@ private fun startWidgetProcess() {
 }
 
 fun main(args: Array<String>) {
+    TitanClient.idSuffix = if ("--widget" in args) "pcw" else "pc"
     Thread { fixTimeZone() }.start()
     if (prefs.getBoolean("widgetOn", false)) Thread {
         setAutostart(true)
@@ -143,6 +144,7 @@ private fun runApp() {
 private fun WidgetPanel(visible: Boolean, k: Float, modifier: Modifier, onClose: () -> Unit) {
     var on by remember { mutableStateOf(prefs.getBoolean("widgetOn", false)) }
     var lock by remember { mutableStateOf(prefs.getBoolean("widgetLock", false)) }
+    var black by remember { mutableStateOf(prefs.getBoolean("widgetBlack", false)) }
     AnimatedVisibility(visible, modifier.padding(top = (40 * k).dp, start = (18 * k).dp, end = (18 * k).dp),
         enter = fadeIn() + scaleIn(initialScale = .9f), exit = fadeOut() + scaleOut(targetScale = .9f)) {
         val shape = RoundedCornerShape((22 * k).dp)
@@ -154,6 +156,7 @@ private fun WidgetPanel(visible: Boolean, k: Float, modifier: Modifier, onClose:
                 Thread { setAutostart(it); if (it && !portBusy(WIDGET_PORT)) startWidgetProcess() }.start()
             }
             ToggleRow("Verrouiller la position", lock, k) { lock = it; prefs.putBoolean("widgetLock", it); prefs.flush() }
+            ToggleRow("Fond noir", black, k) { black = it; prefs.putBoolean("widgetBlack", it); prefs.flush() }
             Text("Le widget reste sur le bureau même app fermée et se relance au démarrage du PC.",
                 color = Color(0xFF8A8B90), fontSize = (12 * k).sp)
             Pressable(onClose, Modifier.align(Alignment.End), RoundedCornerShape(10.dp)) {
@@ -203,11 +206,13 @@ private fun runWidget() {
         })
         win.setContent {
             var locked by remember { mutableStateOf(prefs.getBoolean("widgetLock", false)) }
+            var black by remember { mutableStateOf(prefs.getBoolean("widgetBlack", false)) }
             LaunchedEffect(Unit) {
                 while (true) withContext(Dispatchers.IO) {
                     runCatching { prefs.sync() }
                     if (!prefs.getBoolean("widgetOn", false)) { tv.close(); kotlin.system.exitProcess(0) }
                     locked = prefs.getBoolean("widgetLock", false)
+                    black = prefs.getBoolean("widgetBlack", false)
                     val mainOpen = portBusy(MAIN_PORT)
                     if (mainOpen && !tv.passive) { tv.passive = true; tv.close() } else if (!mainOpen) tv.passive = false
                     delay(1500)
@@ -218,7 +223,7 @@ private fun runWidget() {
             Box(Modifier.fillMaxSize().background(Color.Black).clip(shape).background(Color.Black)) {
                 val d = androidx.compose.ui.platform.LocalDensity.current
                 CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * k, d.fontScale)) {
-                    WidgetRemote(store, tv)
+                    WidgetRemote(store, tv, black)
                 }
                 if (!locked) {
                     WindowDraggableArea(Modifier.fillMaxWidth().height((14 * k).dp)) { Box(Modifier.fillMaxSize()) }

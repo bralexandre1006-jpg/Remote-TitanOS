@@ -40,7 +40,7 @@ private val WRed = Color(0xFFD10F17)
 
 /** Widget rectangle : pavé tactile à gauche, grille 3×3 à droite (base 372×194 dp). */
 @Composable
-fun WidgetRemote(store: Store, tv: Tv) {
+fun WidgetRemote(store: Store, tv: Tv, black: Boolean = false) {
     val scope = rememberCoroutineScope()
     var lastUse by remember { mutableLongStateOf(System.currentTimeMillis()) }
     fun act(block: suspend () -> Unit) { lastUse = System.currentTimeMillis(); scope.launch { runCatching { block() } } }
@@ -59,7 +59,7 @@ fun WidgetRemote(store: Store, tv: Tv) {
     }
     val youtube = DEFAULT_APPS.first { it.code == "youtube" }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0C)), Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(if (black) Color.Black else Color(0xFF0B0B0C)), Alignment.Center) {
         if (!store.paired) {
             Text("Ouvre l'app Philips pour appairer la TV", color = WInk, fontSize = 14.sp)
             return@Box

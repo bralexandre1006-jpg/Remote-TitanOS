@@ -39,7 +39,13 @@ class TitanClient(private val host: String) {
     }
 
     private fun connect(user: String?, pass: String?) {
-        val cid = "eos-" + (user ?: UUID.randomUUID().toString().replace("-", ""))
+        if (user != null && idSuffix.isNotEmpty() && !suffixRefused) {
+            try { connectAs("eos-$user-$idSuffix", user, pass); return } catch (e: Exception) { suffixRefused = true }
+        }
+        connectAs("eos-" + (user ?: UUID.randomUUID().toString().replace("-", "")), user, pass)
+    }
+
+    private fun connectAs(cid: String, user: String?, pass: String?) {
         val c = MqttClient("ssl://$host:8883", cid, MemoryPersistence())
         val opts = MqttConnectionOptions().apply {
             socketFactory = sslFactory()
@@ -133,6 +139,9 @@ class TitanClient(private val host: String) {
     }
 
     companion object {
+        /** Identifiant distinct par appareil : téléphone, logiciel PC et widget ne s'éjectent plus. */
+        @Volatile var idSuffix = ""
+        @Volatile private var suffixRefused = false
         const val KEY_HOME = 102
         const val KEY_OK = 352
         const val KEY_BACK = 158

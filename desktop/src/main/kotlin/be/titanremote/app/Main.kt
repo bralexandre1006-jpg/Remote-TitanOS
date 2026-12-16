@@ -56,14 +56,37 @@ private fun fixTimeZone() {
     }
 }
 
+/** Lance l'app en mode widget à l'ouverture de session Windows. */
+private fun setAutostart(on: Boolean) {
+    if (!System.getProperty("os.name", "").startsWith("Windows")) return
+    val exe = ProcessHandle.current().info().command().orElse(null) ?: return
+    val key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+    val cmd = if (on) listOf("reg", "add", key, "/v", "PhilipsRemote", "/t", "REG_SZ", "/d", "\"$exe\" --widget", "/f")
+              else listOf("reg", "delete", key, "/v", "PhilipsRemote", "/f")
+    runCatching { ProcessBuilder(cmd).redirectErrorStream(true).start().waitFor() }
+}
+
 fun main() {
     Thread { fixTimeZone() }.start()
     runApp()
 }
 
 private fun runApp() = application {
-    val w0 = prefs.getFloat("winW", 320f)
-    val state = rememberWindowState(size = DpSize(w0.dp, (w0 * RATIO).dp), position = WindowPosition(Alignment.Center))
+    var widget by remember { mutableStateOf(prefs.getBoolean("widget", false)) }
+    fun w() = if (widget) prefs.getFloat("widgetW", 160f) else prefs.getFloat("winW", 320f)
+    val px = prefs.getFloat("posX", Float.NaN); val py = prefs.getFloat("posY", Float.NaN)
+    val state = rememberWindowState(size = DpSize(w().dp, (w() * RATIO).dp),
+        position = if (px.isNaN()) WindowPosition(Alignment.Center) else WindowPosition(px.dp, py.dp))
+    LaunchedEffect(Unit) {
+        snapshotFlow { state.position }.collect { p ->
+            if (p is WindowPosition.Absolute) { prefs.putFloat("posX", p.x.value); prefs.putFloat("posY", p.y.value) }
+        }
+    }
+    fun setWidget(on: Boolean) {
+        widget = on; prefs.putBoolean("widget", on)
+        state.size = DpSize(w().dp, (w() * RATIO).dp)
+        Thread { setAutostart(on) }.start()
+    }
     val store = remember { Store() }
     val tv = remember { Tv(store) }
     LaunchedEffect(Unit) { if (store.sleepAt > System.currentTimeMillis()) Sleep.arm(store.sleepAt) }
@@ -71,32 +94,28 @@ private fun runApp() = application {
         onCloseRequest = { tv.close(); exitApplication() }, state = state, title = "Philips",
         undecorated = true, transparent = true, resizable = false, icon = painterResource("icon.png")
     ) {
-        val shape = RoundedCornerShape(46.dp)
+        val k = state.size.width.value / 320f
+        val shape = RoundedCornerShape((46 * k).dp)
         Box(Modifier.fillMaxSize().padding(2.dp).clip(shape).background(Color.Black)
             .border(1.dp, Color.White.copy(alpha = .08f), shape)) {
             App(store, tv)
-            WindowDraggableArea(Modifier.fillMaxWidth().height(34.dp)) {
-                Box(Modifier.fillMaxSize().pointerInput(Unit) {
-                    detectTapGestures(onDoubleTap = {
-                        val cur = state.size.width.value
-                        val nw = if (cur > 200f) 160f else prefs.getFloat("bigW", 320f)
-                        if (cur > 200f) prefs.putFloat("bigW", cur)
-                        state.size = DpSize(nw.dp, (nw * RATIO).dp); prefs.putFloat("winW", nw)
-                    })
+            WindowDraggableArea(Modifier.fillMaxWidth().height((34 * k).dp)) {
+                Box(Modifier.fillMaxSize().pointerInput(widget) {
+                    detectTapGestures(onDoubleTap = { if (widget) setWidget(false) })
                 })
             }
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(48.dp, 5.dp)
+            Box(Modifier.align(Alignment.TopCenter).padding(top = (10 * k).dp).size((48 * k).dp, (5 * k).dp)
                 .background(Color.White.copy(alpha = .14f), CircleShape))
-            val k = state.size.width.value / 320f
-            Row(Modifier.align(Alignment.TopEnd).padding(top = (14 * k).dp, end = (26 * k).dp),
+            if (!widget) Row(Modifier.align(Alignment.TopEnd).padding(top = (14 * k).dp, end = (26 * k).dp),
                 horizontalArrangement = Arrangement.spacedBy((8 * k).dp)) {
+                MacDot((13 * k).dp, Color(0xFF28C840), Color(0xFF1AAB29)) { setWidget(true) }
                 MacDot((13 * k).dp, Color(0xFFFEBC2E), Color(0xFFDEA123)) { state.isMinimized = true }
                 MacDot((13 * k).dp, Color(0xFFFF5F57), Color(0xFFE0443E)) { tv.close(); exitApplication() }
             }
             ResizeGrip(Modifier.align(Alignment.BottomEnd)) { dx ->
                 val nw = (state.size.width.value + dx).coerceIn(140f, 460f)
                 state.size = DpSize(nw.dp, (nw * RATIO).dp)
-                prefs.putFloat("winW", nw)
+                prefs.putFloat(if (widget) "widgetW" else "winW", nw)
             }
             ToastHost(Modifier.align(Alignment.BottomCenter))
         }

@@ -32,6 +32,7 @@ import kotlinx.coroutines.delay
 
 private val prefs = java.util.prefs.Preferences.userRoot().node("be/titanremote/philips")
 private const val RATIO = 780f / 360f
+private const val WRATIO = 194f / 372f
 
 /** Certains runtimes Java ratent le fuseau Windows (UTC au lieu de Bruxelles) : on le corrige. */
 private fun fixTimeZone() {
@@ -176,8 +177,8 @@ private fun runWidget() {
         win.isUndecorated = true
         win.isTransparent = true
         win.title = "Philips widget"
-        val ww = prefs.getFloat("widgetW", 170f)
-        win.setSize(ww.toInt(), (ww * RATIO).toInt())
+        val ww = prefs.getFloat("widgetW2", 320f)
+        win.setSize(ww.toInt(), (ww * WRATIO).toInt())
         val wState = mutableFloatStateOf(ww)
         val scr = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
         win.setLocation(prefs.getInt("wX", scr.x + scr.width - ww.toInt() - 40), prefs.getInt("wY", scr.y + 60))
@@ -196,19 +197,22 @@ private fun runWidget() {
                     delay(1500)
                 }
             }
-            val k = wState.value / 320f
-            val shape = RoundedCornerShape((46 * k).dp)
+            val k = wState.value / 372f
+            val shape = RoundedCornerShape((30 * k).dp)
             Box(Modifier.fillMaxSize().padding(2.dp).clip(shape).background(Color.Black)
                 .border(1.dp, Color.White.copy(alpha = .08f), shape)) {
-                App(store, tv)
+                val d = androidx.compose.ui.platform.LocalDensity.current
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * k, d.fontScale)) {
+                    WidgetRemote(store, tv)
+                }
                 if (!locked) {
-                    WindowDraggableArea(Modifier.fillMaxWidth().height((34 * k).dp)) { Box(Modifier.fillMaxSize()) }
-                    Box(Modifier.align(Alignment.TopCenter).padding(top = (10 * k).dp).size((48 * k).dp, (5 * k).dp)
+                    WindowDraggableArea(Modifier.fillMaxWidth().height((14 * k).dp)) { Box(Modifier.fillMaxSize()) }
+                    Box(Modifier.align(Alignment.TopCenter).padding(top = (5 * k).dp).size((40 * k).dp, (4 * k).dp)
                         .background(Color.White.copy(alpha = .14f), CircleShape))
                     ResizeGrip(Modifier.align(Alignment.BottomEnd)) { dx ->
-                        val nw = (wState.value + dx).coerceIn(140f, 460f)
-                        win.setSize(nw.toInt(), (nw * RATIO).toInt())
-                        wState.value = nw; prefs.putFloat("widgetW", nw)
+                        val nw = (wState.value + dx).coerceIn(220f, 640f)
+                        win.setSize(nw.toInt(), (nw * WRATIO).toInt())
+                        wState.value = nw; prefs.putFloat("widgetW2", nw)
                     }
                 }
                 ToastHost(Modifier.align(Alignment.BottomCenter))

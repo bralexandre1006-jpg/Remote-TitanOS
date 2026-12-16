@@ -72,6 +72,10 @@ s = must(s, 'val firstPx = 28.dp.toPx(); val nextPx = 150.dp.toPx()', 'val first
 s = must(s, 'now - lastStepAt > 800) { step(lastDir); lastStepAt = now - 550 }', 'now - lastStepAt > 1500) { step(lastDir); lastStepAt = now - 1200 }')
 s = must(s, '''    val pulse = rememberInfiniteTransition(label = "p")
     val glow by pulse.animateFloat(.55f, 1f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "g")''', '    val glow = .8f')
+s = must(s, 'private fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit, onBack: () -> Unit, onPlayPause: () -> Unit) {',
+         'internal fun TouchPad(onDir: (Int) -> Unit, onOk: () -> Unit, onBack: () -> Unit, onPlayPause: () -> Unit,\n                       modifier: Modifier = Modifier.fillMaxWidth().height(300.dp)) {')
+s = must(s, '        Modifier.fillMaxWidth().height(300.dp)\n            .graphicsLayer { scaleX = press', '        modifier\n            .graphicsLayer { scaleX = press')
+s = must(s, 'private fun PowerButton(', 'internal fun PowerButton(')
 s = s.replace('import androidx.compose.ui.graphics.asImageBitmap', 'import androidx.compose.ui.graphics.toComposeImageBitmap')
 open(os.path.join(OUT, 'Remote.kt'), 'w').write(s)
 

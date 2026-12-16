@@ -77,9 +77,11 @@ private fun runApp() = application {
             WindowDraggableArea(Modifier.fillMaxWidth().height(34.dp)) { Box(Modifier.fillMaxSize()) }
             Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(48.dp, 5.dp)
                 .background(Color.White.copy(alpha = .14f), CircleShape))
-            Row(Modifier.align(Alignment.TopStart).padding(top = 14.dp, start = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MacDot(Color(0xFFFF5F57), Color(0xFFE0443E)) { tv.close(); exitApplication() }
-                MacDot(Color(0xFFFEBC2E), Color(0xFFDEA123)) { state.isMinimized = true }
+            val k = state.size.width.value / 320f
+            Row(Modifier.align(Alignment.TopEnd).padding(top = (14 * k).dp, end = (26 * k).dp),
+                horizontalArrangement = Arrangement.spacedBy((8 * k).dp)) {
+                MacDot((13 * k).dp, Color(0xFFFEBC2E), Color(0xFFDEA123)) { state.isMinimized = true }
+                MacDot((13 * k).dp, Color(0xFFFF5F57), Color(0xFFE0443E)) { tv.close(); exitApplication() }
             }
             ResizeGrip(Modifier.align(Alignment.BottomEnd)) { dx ->
                 val nw = (state.size.width.value + dx).coerceIn(220f, 460f)
@@ -92,8 +94,8 @@ private fun runApp() = application {
 }
 
 @Composable
-private fun MacDot(fill: Color, rim: Color, onClick: () -> Unit) {
-    Pressable(onClick, Modifier.size(13.dp).background(fill, CircleShape).border(.5.dp, rim, CircleShape), CircleShape,
+private fun MacDot(size: androidx.compose.ui.unit.Dp, fill: Color, rim: Color, onClick: () -> Unit) {
+    Pressable(onClick, Modifier.size(size).background(fill, CircleShape).border(.5.dp, rim, CircleShape), CircleShape,
         pressedScale = .8f) {}
 }
 
@@ -102,16 +104,7 @@ private fun ResizeGrip(modifier: Modifier, onDrag: (Float) -> Unit) {
     val d = androidx.compose.ui.platform.LocalDensity.current.density
     Box(modifier.padding(end = 14.dp, bottom = 14.dp).size(26.dp)
         .pointerHoverIcon(PointerIcon(java.awt.Cursor(java.awt.Cursor.SE_RESIZE_CURSOR)))
-        .pointerInput(Unit) { detectDragGestures { ch, drag -> ch.consume(); onDrag((drag.x + drag.y) / 2f / d) } }) {
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            val c = Color.White.copy(alpha = .18f)
-            for (k in 1..3) {
-                val o = size.width * k / 4f
-                drawLine(c, androidx.compose.ui.geometry.Offset(size.width - o, size.height - 3f),
-                    androidx.compose.ui.geometry.Offset(size.width - 3f, size.height - o), 1.5f * density)
-            }
-        }
-    }
+        .pointerInput(Unit) { detectDragGestures { ch, drag -> ch.consume(); onDrag((drag.x + drag.y) / 2f / d) } })
 }
 
 @Composable

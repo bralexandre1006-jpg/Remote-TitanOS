@@ -50,6 +50,7 @@ private val TextDim = Color(0xFF8A90A0)
 class MainActivity : ComponentActivity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
         val store = Store(this)
         val tv = Tv(store)

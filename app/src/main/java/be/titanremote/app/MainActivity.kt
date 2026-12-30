@@ -48,9 +48,22 @@ private val CardHi = Color(0xFF1E222D)
 private val TextDim = Color(0xFF8A90A0)
 
 class MainActivity : ComponentActivity() {
+    /** Xiaomi peut router via la 5G même en Wi-Fi : on force le trafic de l'app sur le Wi-Fi (la TV est en local). */
+    private fun bindToWifi() {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val req = android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build()
+        runCatching {
+            cm.registerNetworkCallback(req, object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(n: android.net.Network) { cm.bindProcessToNetwork(n) }
+                override fun onLost(n: android.net.Network) { if (cm.boundNetworkForProcess == n) cm.bindProcessToNetwork(null) }
+            })
+        }
+    }
+
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        bindToWifi()
         enableEdgeToEdge()
         val store = Store(this)
         val tv = Tv(store)

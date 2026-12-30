@@ -147,6 +147,7 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
     val ctx = LocalContext.current
     fun act(block: suspend () -> Unit) = scope.launch {
         try { block() } catch (e: Exception) {
+            if (e.message == "commande périmée") return@launch
             Toast.makeText(ctx, "${e.javaClass.simpleName}: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
@@ -311,12 +312,14 @@ fun RemoteScreen(store: Store, tv: Tv, started: Boolean, onReset: () -> Unit) {
 
 fun onHomeWifi(ctx: Context, tvIp: String): Boolean {
     val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    val net = cm.activeNetwork ?: return false
-    val caps = cm.getNetworkCapabilities(net) ?: return false
-    if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return false
     val prefix = tvIp.substringBeforeLast(".", "")
-    val addrs = cm.getLinkProperties(net)?.linkAddresses ?: return true
-    return prefix.isEmpty() || addrs.any { it.address.hostAddress?.substringBeforeLast(".") == prefix }
+    @Suppress("DEPRECATION")
+    return cm.allNetworks.any { net ->
+        val caps = cm.getNetworkCapabilities(net) ?: return@any false
+        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return@any false
+        val addrs = cm.getLinkProperties(net)?.linkAddresses ?: return@any true
+        prefix.isEmpty() || addrs.any { it.address.hostAddress?.substringBeforeLast(".") == prefix }
+    }
 }
 
 @Composable

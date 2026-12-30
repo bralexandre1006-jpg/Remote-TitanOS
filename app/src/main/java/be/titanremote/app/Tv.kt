@@ -43,10 +43,10 @@ class Tv(private val store: Store) {
     }
 
     /** Exécute une action MQTT ; si ça échoue, rouvre et réessaie une fois. */
-    private suspend fun <T> withMqtt(block: (TitanClient) -> T): T {
+    private suspend fun <T> withMqtt(maxWait: Long = 2000, block: (TitanClient) -> T): T {
       val t0 = System.currentTimeMillis()
       return withContext(mq) {
-        if (System.currentTimeMillis() - t0 > 2000) throw IllegalStateException("commande périmée")
+        if (System.currentTimeMillis() - t0 > maxWait) throw IllegalStateException("commande périmée")
         try { block(mqtt()) }
         catch (e: Exception) { block(freshClient()) }
       }
@@ -79,13 +79,15 @@ class Tv(private val store: Store) {
         try { "OK reçu: " + withMqtt { it.ping() } } catch (e: Exception) { "ÉCHEC ${e.javaClass.simpleName}: ${e.message}" }
     }
 
-    /** La TV peut encore démarrer son serveur : on réessaie quelques secondes. */
+    /** Veille ; si la TV ne répond pas en MQTT, c'est qu'elle dort déjà : on la réveille plutôt. */
     suspend fun powerOff() {
-        repeat(5) { i ->
-            try { key(TitanClient.KEY_STANDBY); return } catch (e: Exception) { if (i == 4) throw e }
-            kotlinx.coroutines.delay(1500)
+        repeat(3) { i ->
+            try { withMqtt(15_000) { it.key(TitanClient.KEY_STANDBY) }; return } catch (_: Exception) {}
+            if (i < 2) kotlinx.coroutines.delay(1000)
         }
+        powerOn()
     }
+
     suspend fun powerOn() = withContext(Dispatchers.IO) { Wol.send(store.mac, store.ip) }
     suspend fun volUp() = key(TitanClient.KEY_VOLUP)
     suspend fun volDown() = key(TitanClient.KEY_VOLDOWN)
